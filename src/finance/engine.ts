@@ -13,8 +13,11 @@ export function monthOf(isoDate: string): string {
 }
 
 export function addMonths(monthKey: string, delta: number): string {
-  const [y, m] = monthKey.split("-").map(Number);
+  const parts = monthKey.split("-");
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
