@@ -17,17 +17,17 @@ export interface Account {
   /** Saldo introduzido pelo utilizador quando criou a conta. */
   initialBalance: number;
   /** Apenas para type === "pocket": conta bancária a que pertence. */
-  parentId?: string;
+  parentId?: string | undefined;
   /** Apenas para type === "restricted": categorias onde pode ser gasto. */
-  allowedCategoryIds?: string[];
-  archived?: boolean;
+  allowedCategoryIds?: string[] | undefined;
+  archived?: boolean | undefined;
   createdAt: string;
 }
 
 export interface Category {
   id: string;
   name: string;
-  archived?: boolean;
+  archived?: boolean | undefined;
 }
 
 export type MovementType = "expense" | "income" | "transfer" | "loan" | "repayment";
@@ -39,17 +39,17 @@ export interface Movement {
   amount: number;
   /** Data no formato ISO: YYYY-MM-DD */
   date: string;
-  categoryId?: string;
+  categoryId?: string | undefined;
   /** Conta afetada em despesa / receita / empréstimo / devolução. */
-  accountId?: string;
+  accountId?: string | undefined;
   /** Transferência interna. */
-  fromAccountId?: string;
-  toAccountId?: string;
+  fromAccountId?: string | undefined;
+  toAccountId?: string | undefined;
   /** Liga empréstimos concedidos e devoluções ao registo de "A Receber". */
-  receivableId?: string;
+  receivableId?: string | undefined;
   /** Liga um movimento real ao item planeado que o originou. */
-  plannedItemId?: string;
-  notes?: string;
+  plannedItemId?: string | undefined;
+  notes?: string | undefined;
   createdAt: string;
 }
 
@@ -61,8 +61,8 @@ export interface Receivable {
   /** Data em que o dinheiro saiu (ISO). */
   date: string;
   accountId: string;
-  dueDate?: string;
-  notes?: string;
+  dueDate?: string | undefined;
+  notes?: string | undefined;
   createdAt: string;
 }
 
@@ -70,17 +70,17 @@ export interface PlannedIncome {
   id: string;
   description: string;
   amount: number;
-  date?: string;
+  date?: string | undefined;
 }
 
 export interface PlannedExpense {
   id: string;
   description: string;
   amount: number;
-  date?: string;
-  categoryId?: string;
+  date?: string | undefined;
+  categoryId?: string | undefined;
   /** Movimento real criado quando foi marcado como realizado. */
-  movementId?: string;
+  movementId?: string | undefined;
 }
 
 export interface MonthPlan {

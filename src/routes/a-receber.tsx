@@ -36,7 +36,6 @@ export const Route = createFileRoute("/a-receber")({
   component: AReceber,
 });
 
-export default function noop() {}
 
 function AReceber() {
   const { data, ready, today, addLoan, addRepayment, removeReceivable } = useFinance();
@@ -60,9 +59,9 @@ function AReceber() {
 
   const submitLoan = () => {
     const value = parseAmount(amount);
-    if (!person.trim()) return toast.error("Indique a pessoa.");
-    if (value <= 0) return toast.error("Indique um valor maior que zero.");
-    if (!accountId) return toast.error("Escolha a conta de origem.");
+    if (!person.trim()) { toast.error("Indique a pessoa."); return; }
+    if (value <= 0) { toast.error("Indique um valor maior que zero."); return; }
+    if (!accountId) { toast.error("Escolha a conta de origem."); return; }
     addLoan({
       person: person.trim(),
       description: description.trim(),
@@ -82,9 +81,9 @@ function AReceber() {
 
   const submitRepayment = (receivableId: string, remaining: number) => {
     const value = parseAmount(repayAmount);
-    if (value <= 0) return toast.error("Indique um valor maior que zero.");
-    if (value > remaining + 0.005) return toast.error("Valor superior ao que falta receber.");
-    if (!repayAccount) return toast.error("Escolha a conta que recebeu o dinheiro.");
+    if (value <= 0) { toast.error("Indique um valor maior que zero."); return; }
+    if (value > remaining + 0.005) { toast.error("Valor superior ao que falta receber."); return; }
+    if (!repayAccount) { toast.error("Escolha a conta que recebeu o dinheiro."); return; }
     addRepayment({ receivableId, amount: value, date: repayDate, accountId: repayAccount });
     setRepayFor(null);
     setRepayAmount("");

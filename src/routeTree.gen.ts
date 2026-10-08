@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AReceberRouteImport } from './routes/a-receber'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as MovimentacoesRouteImport } from './routes/movimentacoes'
+import { Route as PlaneamentoRouteImport } from './routes/planeamento'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const MovimentacoesRoute = MovimentacoesRouteImport.update({
   path: '/movimentacoes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlaneamentoRoute = PlaneamentoRouteImport.update({
+  id: '/planeamento',
+  path: '/planeamento',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/a-receber': typeof AReceberRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
+  '/planeamento': typeof PlaneamentoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/a-receber': typeof AReceberRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
+  '/planeamento': typeof PlaneamentoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,21 @@ export interface FileRoutesById {
   '/a-receber': typeof AReceberRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
+  '/planeamento': typeof PlaneamentoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/a-receber' | '/configuracoes' | '/movimentacoes'
+  fullPaths:
+    '/' | '/a-receber' | '/configuracoes' | '/movimentacoes' | '/planeamento'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/a-receber' | '/configuracoes' | '/movimentacoes'
-  id: '__root__' | '/' | '/a-receber' | '/configuracoes' | '/movimentacoes'
+  to: '/' | '/a-receber' | '/configuracoes' | '/movimentacoes' | '/planeamento'
+  id:
+    | '__root__'
+    | '/'
+    | '/a-receber'
+    | '/configuracoes'
+    | '/movimentacoes'
+    | '/planeamento'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +83,7 @@ export interface RootRouteChildren {
   AReceberRoute: typeof AReceberRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   MovimentacoesRoute: typeof MovimentacoesRoute
+  PlaneamentoRoute: typeof PlaneamentoRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +116,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MovimentacoesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/planeamento': {
+      id: '/planeamento'
+      path: '/planeamento'
+      fullPath: '/planeamento'
+      preLoaderRoute: typeof PlaneamentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +131,7 @@ const rootRouteChildren: RootRouteChildren = {
   AReceberRoute: AReceberRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   MovimentacoesRoute: MovimentacoesRoute,
+  PlaneamentoRoute: PlaneamentoRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

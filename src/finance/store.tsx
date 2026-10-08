@@ -85,7 +85,7 @@ interface FinanceContextValue {
     amount: number;
     date: string;
     accountId: string;
-    notes?: string;
+    notes?: string | undefined;
   }) => void;
   removeReceivable: (id: string) => void;
   // planeamento
@@ -97,7 +97,7 @@ interface FinanceContextValue {
   markPlannedExpenseDone: (
     month: string,
     itemId: string,
-    actual: { amount: number; date: string; accountId: string; categoryId?: string },
+    actual: { amount: number; date: string; accountId: string; categoryId?: string | undefined },
   ) => void;
   unmarkPlannedExpense: (month: string, itemId: string) => void;
   resetAll: () => void;
