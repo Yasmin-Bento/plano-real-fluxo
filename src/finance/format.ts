@@ -1,4 +1,4 @@
-export function formatEUR(value: number, opts?: { signed?: boolean }): string {
+export function formatEUR(value: number, opts?: { signed?: boolean | undefined }): string {
   const n = Number.isFinite(value) ? value : 0;
   const formatted = new Intl.NumberFormat("pt-PT", {
     style: "currency",
