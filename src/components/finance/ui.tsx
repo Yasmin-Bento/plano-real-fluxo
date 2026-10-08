@@ -10,8 +10,8 @@ export function PageHeader({
   children,
 }: {
   title: string;
-  subtitle?: string;
-  children?: ReactNode;
+  subtitle?: string | undefined;
+  children?: ReactNode | undefined;
 }) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -35,11 +35,11 @@ export function Panel({
   className,
   action,
 }: {
-  title?: string;
-  description?: string;
+  title?: string | undefined;
+  description?: string | undefined;
   children: ReactNode;
-  className?: string;
-  action?: ReactNode;
+  className?: string | undefined;
+  action?: ReactNode | undefined;
 }) {
   return (
     <section
@@ -73,9 +73,9 @@ export function Money({
   signed,
 }: {
   value: number;
-  className?: string;
-  tone?: "auto" | "neutral" | "positive" | "negative";
-  signed?: boolean;
+  className?: string | undefined;
+  tone?: "auto" | "neutral" | "positive" | "negative" | undefined;
+  signed?: boolean | undefined;
 }) {
   const resolved =
     tone === "auto" ? (value > 0.005 ? "positive" : value < -0.005 ? "negative" : "neutral") : tone;
@@ -103,10 +103,10 @@ export function StatRow({
 }: {
   label: string;
   value: number;
-  tone?: "auto" | "neutral" | "positive" | "negative";
-  signed?: boolean;
-  strong?: boolean;
-  hint?: string;
+  tone?: "auto" | "neutral" | "positive" | "negative" | undefined;
+  signed?: boolean | undefined;
+  strong?: boolean | undefined;
+  hint?: string | undefined;
 }) {
   return (
     <div
@@ -179,7 +179,7 @@ export function Field({
 }: {
   label: string;
   children: ReactNode;
-  className?: string;
+  className?: string | undefined;
 }) {
   return (
     <label className={cn("block", className)}>

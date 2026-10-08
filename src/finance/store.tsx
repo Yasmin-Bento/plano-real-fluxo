@@ -85,7 +85,7 @@ interface FinanceContextValue {
     amount: number;
     date: string;
     accountId: string;
-    notes?: string;
+    notes?: string | undefined;
   }) => void;
   removeReceivable: (id: string) => void;
   // planeamento
