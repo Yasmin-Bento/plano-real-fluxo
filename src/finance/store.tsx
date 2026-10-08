@@ -97,7 +97,7 @@ interface FinanceContextValue {
   markPlannedExpenseDone: (
     month: string,
     itemId: string,
-    actual: { amount: number; date: string; accountId: string; categoryId?: string },
+    actual: { amount: number; date: string; accountId: string; categoryId?: string | undefined },
   ) => void;
   unmarkPlannedExpense: (month: string, itemId: string) => void;
   resetAll: () => void;
