@@ -36,7 +36,6 @@ export const Route = createFileRoute("/a-receber")({
   component: AReceber,
 });
 
-export default function noop() {}
 
 function AReceber() {
   const { data, ready, today, addLoan, addRepayment, removeReceivable } = useFinance();
