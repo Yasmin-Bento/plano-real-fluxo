@@ -195,7 +195,7 @@ function Planeamento() {
           type="button"
           onClick={() => {
             const v = parseAmount(incAmount);
-            if (!incDesc.trim() || v <= 0) return toast.error("Preencha descrição e valor.");
+            if (!incDesc.trim() || v <= 0) { toast.error("Preencha descrição e valor."); return; }
             addPlannedIncome(month, {
               description: incDesc.trim(),
               amount: v,
@@ -281,7 +281,7 @@ function Planeamento() {
           type="button"
           onClick={() => {
             const v = parseAmount(expAmount);
-            if (!expDesc.trim() || v <= 0) return toast.error("Preencha descrição e valor.");
+            if (!expDesc.trim() || v <= 0) { toast.error("Preencha descrição e valor."); return; }
             addPlannedExpense(month, {
               description: expDesc.trim(),
               amount: v,
@@ -390,8 +390,8 @@ function Planeamento() {
                           type="button"
                           onClick={() => {
                             const v = parseAmount(doneAmount);
-                            if (v <= 0) return toast.error("Indique o valor real.");
-                            if (!doneAccount) return toast.error("Escolha a conta.");
+                            if (v <= 0) { toast.error("Indique o valor real."); return; }
+                            if (!doneAccount) { toast.error("Escolha a conta."); return; }
                             markPlannedExpenseDone(month, e.id, {
                               amount: v,
                               date: doneDate,
