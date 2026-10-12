@@ -3,7 +3,15 @@
  * Nenhum componente de UI deve recriar estas fórmulas.
  */
 import { round2 } from "./format";
-import type { Account, FinanceData, MonthPlan, Movement, Receivable } from "./types";
+import type {
+  Account,
+  FinanceData,
+  MonthPlan,
+  Movement,
+  MovementType,
+  Person,
+  Receivable,
+} from "./types";
 import { emptyPlan } from "./types";
 
 /* ---------------------------------------------------------------- meses --- */
@@ -317,4 +325,183 @@ export function planVsActual(data: FinanceData, month: string): PlanVsActual {
 
 export function financialPosition(data: FinanceData, today: string): number {
   return round2(moneyNow(data).total + totalReceivable(data, today));
+}
+
+/* ------------------------------------------------------- pessoas ---------- */
+
+/** Normaliza nomes para evitar perfis duplicados ("  pai " == "Pai"). */
+export function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-PT");
+}
+
+export interface PersonView extends Person {
+  lent: number;
+  repaid: number;
+  outstanding: number;
+  loans: ReceivableView[];
+  hasPending: boolean;
+}
+
+export function personViews(data: FinanceData, today: string): PersonView[] {
+  const views = receivableViews(data, today);
+  return data.people
+    .map((p) => {
+      const loans = views.filter((r) => r.personId === p.id);
+      const lent = round2(loans.reduce((s, r) => s + r.amount, 0));
+      const repaid = round2(loans.reduce((s, r) => s + r.repaid, 0));
+      const outstanding = round2(loans.reduce((s, r) => s + Math.max(0, r.remaining), 0));
+      return { ...p, loans, lent, repaid, outstanding, hasPending: outstanding > 0.005 };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-PT"));
+}
+
+/* ---------------------------------------------- filtros de movimentos ----- */
+
+export interface MovementFilter {
+  from?: string | undefined;
+  to?: string | undefined;
+  categoryId?: string | undefined;
+  accountId?: string | undefined;
+  type?: MovementType | undefined;
+  min?: number | undefined;
+  max?: number | undefined;
+  text?: string | undefined;
+}
+
+export type PeriodPreset = "this" | "prev" | "last3" | "all" | "custom";
+
+/** Intervalo (inclusivo, ISO) para um período pré-definido. */
+export function periodRange(
+  preset: PeriodPreset,
+  today: string,
+): { from?: string | undefined; to?: string | undefined } {
+  const m = monthOf(today);
+  const lastDay = (mk: string) => {
+    const next = new Date(`${addMonths(mk, 1)}-01T00:00:00Z`);
+    next.setUTCDate(0);
+    return next.toISOString().slice(0, 10);
+  };
+  if (preset === "this") return { from: monthFirstDay(m), to: lastDay(m) };
+  if (preset === "prev") {
+    const p = addMonths(m, -1);
+    return { from: monthFirstDay(p), to: lastDay(p) };
+  }
+  if (preset === "last3") return { from: monthFirstDay(addMonths(m, -2)), to: lastDay(m) };
+  return {};
+}
+
+export function filterMovements(data: FinanceData, f: MovementFilter): Movement[] {
+  const text = f.text?.trim().toLocaleLowerCase("pt-PT");
+  return data.movements
+    .filter((m) => {
+      if (f.from && m.date < f.from) return false;
+      if (f.to && m.date > f.to) return false;
+      if (f.type && m.type !== f.type) return false;
+      if (f.categoryId && m.categoryId !== f.categoryId) return false;
+      if (
+        f.accountId &&
+        m.accountId !== f.accountId &&
+        m.fromAccountId !== f.accountId &&
+        m.toAccountId !== f.accountId
+      )
+        return false;
+      if (f.min !== undefined && m.amount < f.min) return false;
+      if (f.max !== undefined && m.amount > f.max) return false;
+      if (text) {
+        const hay = `${m.description} ${m.notes ?? ""}`.toLocaleLowerCase("pt-PT");
+        if (!hay.includes(text)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) =>
+      a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date),
+    );
+}
+
+export interface MovementTotals {
+  count: number;
+  income: number;
+  expenses: number;
+  net: number;
+  /** Empréstimos concedidos (não são despesa). */
+  loansOut: number;
+  /** Devoluções recebidas (não são receita). */
+  repaymentsIn: number;
+  transfers: number;
+}
+
+/** Mesmas regras do Dashboard: só receitas/despesas contam como entradas/saídas. */
+export function movementTotals(movs: Movement[]): MovementTotals {
+  const sum = (t: MovementType) =>
+    round2(movs.filter((m) => m.type === t).reduce((s, m) => s + m.amount, 0));
+  const income = sum("income");
+  const expenses = sum("expense");
+  return {
+    count: movs.length,
+    income,
+    expenses,
+    net: round2(income - expenses),
+    loansOut: sum("loan"),
+    repaymentsIn: sum("repayment"),
+    transfers: sum("transfer"),
+  };
+}
+
+export function spendingByCategory(
+  data: FinanceData,
+  movs: Movement[],
+): { categoryId: string | undefined; name: string; total: number }[] {
+  const map = new Map<string, number>();
+  for (const m of movs) {
+    if (m.type !== "expense") continue;
+    const k = m.categoryId ?? "";
+    map.set(k, (map.get(k) ?? 0) + m.amount);
+  }
+  return [...map.entries()]
+    .map(([k, total]) => ({
+      categoryId: k || undefined,
+      name: data.categories.find((c) => c.id === k)?.name ?? "Sem categoria",
+      total: round2(total),
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
+/* ---------------------------------------------- filtros de empréstimos ---- */
+
+export interface LoanFilter {
+  personIds?: string[] | undefined;
+  scope?: "pending" | "done" | "all" | undefined;
+  status?: ReceivableStatus | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  text?: string | undefined;
+}
+
+export function filterLoans(views: ReceivableView[], f: LoanFilter): ReceivableView[] {
+  const text = f.text?.trim().toLocaleLowerCase("pt-PT");
+  return views
+    .filter((r) => {
+      if (f.personIds && f.personIds.length > 0 && !f.personIds.includes(r.personId ?? ""))
+        return false;
+      if (f.scope === "pending" && r.status === "pago") return false;
+      if (f.scope === "done" && r.status !== "pago") return false;
+      if (f.status && r.status !== f.status) return false;
+      if (f.from && r.date < f.from) return false;
+      if (f.to && r.date > f.to) return false;
+      if (text) {
+        const hay = `${r.description} ${r.notes ?? ""}`.toLocaleLowerCase("pt-PT");
+        if (!hay.includes(text)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function loanTotals(loans: ReceivableView[]) {
+  return {
+    count: loans.length,
+    lent: round2(loans.reduce((s, r) => s + r.amount, 0)),
+    repaid: round2(loans.reduce((s, r) => s + r.repaid, 0)),
+    outstanding: round2(loans.reduce((s, r) => s + Math.max(0, r.remaining), 0)),
+  };
 }
