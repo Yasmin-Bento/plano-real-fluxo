@@ -53,9 +53,21 @@ export interface Movement {
   createdAt: string;
 }
 
+export interface Person {
+  id: string;
+  name: string;
+  /** Opcional: Pai, Mãe, Amigo… */
+  relationship?: string | undefined;
+  notes?: string | undefined;
+  createdAt: string;
+}
+
 export interface Receivable {
   id: string;
+  /** Nome da pessoa (mantido por compatibilidade; sincronizado com Person.name). */
   person: string;
+  /** Ligação ao perfil da pessoa (adicionado por migração não destrutiva). */
+  personId?: string | undefined;
   description: string;
   amount: number;
   /** Data em que o dinheiro saiu (ISO). */
@@ -98,6 +110,8 @@ export interface FinanceData {
   categories: Category[];
   movements: Movement[];
   receivables: Receivable[];
+  /** Perfis de pessoas (A Receber). Criado por migração a partir dos empréstimos. */
+  people: Person[];
   plans: Record<string, MonthPlan>;
 }
 
@@ -107,6 +121,7 @@ export const emptyData = (): FinanceData => ({
   categories: [],
   movements: [],
   receivables: [],
+  people: [],
   plans: {},
 });
 
