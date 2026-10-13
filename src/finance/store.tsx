@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { todayISO } from "./format";
+import { todayISO, round2 } from "./format";
+import { normalizeName } from "./engine";
 import type {
   Account,
   Category,
@@ -16,6 +17,7 @@ import type {
   Movement,
   PlannedExpense,
   PlannedIncome,
+  Person,
   Receivable,
 } from "./types";
 import { emptyData, emptyPlan } from "./types";
@@ -56,10 +58,58 @@ function load(): FinanceData {
       return fresh;
     }
     const parsed = JSON.parse(raw) as FinanceData;
-    return { ...emptyData(), ...parsed };
+    return migrate({ ...emptyData(), ...parsed });
   } catch {
     return emptyData();
   }
+}
+
+/**
+ * Migração NÃO destrutiva: cria perfis de pessoas a partir dos nomes já
+ * guardados nos empréstimos e liga cada empréstimo ao seu perfil.
+ * Nenhum registo é apagado ou alterado para além de acrescentar `personId`.
+ * Idempotente: pode correr em cada arranque.
+ */
+function migrate(d: FinanceData): FinanceData {
+  const people: Person[] = Array.isArray(d.people) ? [...d.people] : [];
+  const byName = new Map(people.map((p) => [normalizeName(p.name), p]));
+  const receivables = d.receivables.map((r) => {
+    if (r.personId && people.some((p) => p.id === r.personId)) return r;
+    const key = normalizeName(r.person || "Sem nome");
+    let p = byName.get(key);
+    if (!p) {
+      p = {
+        id: uid(),
+        name: (r.person || "Sem nome").trim().replace(/\s+/g, " "),
+        createdAt: r.createdAt ?? new Date().toISOString(),
+      };
+      people.push(p);
+      byName.set(key, p);
+    }
+    return { ...r, personId: p.id };
+  });
+  return { ...d, people, receivables };
+}
+
+export interface LoanInput {
+  personId: string;
+  description: string;
+  amount: number;
+  date: string;
+  accountId: string;
+  dueDate?: string | undefined;
+  notes?: string | undefined;
+}
+
+export interface MovementEdit {
+  description?: string | undefined;
+  amount?: number | undefined;
+  date?: string | undefined;
+  categoryId?: string | undefined;
+  accountId?: string | undefined;
+  fromAccountId?: string | undefined;
+  toAccountId?: string | undefined;
+  notes?: string | undefined;
 }
 
 interface FinanceContextValue {
@@ -79,15 +129,25 @@ interface FinanceContextValue {
   updateMovement: (id: string, patch: Partial<Movement>) => void;
   removeMovement: (id: string) => void;
   // empréstimos
-  addLoan: (r: Omit<Receivable, "id" | "createdAt">) => void;
+  /** Devolve mensagem de erro ou null. */
+  editMovement: (id: string, patch: MovementEdit) => string | null;
+  addPerson: (p: { name: string; relationship?: string | undefined; notes?: string | undefined }) =>
+    | { id: string; error?: undefined }
+    | { id?: undefined; error: string };
+  updatePerson: (id: string, patch: { name: string; relationship?: string | undefined; notes?: string | undefined }) => string | null;
+  removePerson: (id: string) => string | null;
+  addLoan: (r: LoanInput) => string | null;
+  updateLoan: (id: string, r: LoanInput) => string | null;
   addRepayment: (args: {
     receivableId: string;
     amount: number;
     date: string;
     accountId: string;
     notes?: string | undefined;
-  }) => void;
+  }) => string | null;
   removeReceivable: (id: string) => void;
+  updatePlannedIncome: (month: string, id: string, patch: Partial<Omit<PlannedIncome, "id">>) => void;
+  updatePlannedExpense: (month: string, id: string, patch: Partial<Omit<PlannedExpense, "movementId" | "id">>) => void;
   // planeamento
   updatePlan: (month: string, patch: Partial<MonthPlan>) => void;
   addPlannedIncome: (month: string, item: Omit<PlannedIncome, "id">) => void;
@@ -225,13 +285,103 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           return d;
         }),
 
-      addLoan: (r) =>
+      editMovement: (id, patch) => {
+        const mov = data.movements.find((m) => m.id === id);
+        if (!mov) return "Movimento não encontrado.";
+        const next = { ...mov, ...patch };
+        if (!(next.amount > 0)) return "O valor tem de ser maior que zero.";
+        if (!next.date) return "Indique a data.";
+        const exists = (a?: string) => !!a && data.accounts.some((x) => x.id === a);
+        if (next.type === "transfer") {
+          if (!exists(next.fromAccountId) || !exists(next.toAccountId))
+            return "Escolha as contas de origem e destino.";
+          if (next.fromAccountId === next.toAccountId)
+            return "A conta de origem e destino têm de ser diferentes.";
+        } else if (!exists(next.accountId)) return "Escolha a conta.";
+        if (next.type === "repayment" && next.receivableId) {
+          const rec = data.receivables.find((r) => r.id === next.receivableId);
+          if (rec) {
+            const others = data.movements
+              .filter((m) => m.type === "repayment" && m.receivableId === rec.id && m.id !== id)
+              .reduce((s2, m) => s2 + m.amount, 0);
+            if (round2(others + next.amount) > rec.amount + 0.005)
+              return `As devoluções (${round2(others + next.amount).toFixed(2)} €) ultrapassariam o valor emprestado (${rec.amount.toFixed(2)} €).`;
+          }
+        }
+        if (next.type === "loan" && next.receivableId) {
+          const rec = data.receivables.find((r) => r.id === next.receivableId);
+          if (rec) {
+            const repaid = data.movements
+              .filter((m) => m.type === "repayment" && m.receivableId === rec.id)
+              .reduce((s2, m) => s2 + m.amount, 0);
+            if (next.amount + 0.005 < repaid)
+              return `O valor não pode ser inferior ao já devolvido (${round2(repaid).toFixed(2)} €).`;
+          }
+        }
         mutate((d) => {
-          const rec: Receivable = { ...r, id: uid(), createdAt: new Date().toISOString() };
+          d.movements = d.movements.map((m) => (m.id === id ? { ...m, ...patch } : m));
+          // Manter o registo A Receber sincronizado com o movimento do empréstimo.
+          if (next.type === "loan" && next.receivableId) {
+            d.receivables = d.receivables.map((r) =>
+              r.id === next.receivableId
+                ? { ...r, amount: next.amount, date: next.date, accountId: next.accountId ?? r.accountId, notes: next.notes }
+                : r,
+            );
+          }
+          return d;
+        });
+        return null;
+      },
+
+      addPerson: (p) => {
+        const name = p.name.trim().replace(/\s+/g, " ");
+        if (!name) return { error: "Indique o nome." };
+        const key = normalizeName(name);
+        if (data.people.some((x) => normalizeName(x.name) === key))
+          return { error: "Já existe uma pessoa com este nome." };
+        const id = uid();
+        mutate((d) => {
+          d.people.push({ id, name, relationship: p.relationship?.trim() || undefined, notes: p.notes?.trim() || undefined, createdAt: new Date().toISOString() });
+          return d;
+        });
+        return { id };
+      },
+      updatePerson: (id, p) => {
+        const name = p.name.trim().replace(/\s+/g, " ");
+        if (!name) return "Indique o nome.";
+        const key = normalizeName(name);
+        if (data.people.some((x) => x.id !== id && normalizeName(x.name) === key))
+          return "Já existe outra pessoa com este nome.";
+        mutate((d) => {
+          d.people = d.people.map((x) =>
+            x.id === id ? { ...x, name, relationship: p.relationship?.trim() || undefined, notes: p.notes?.trim() || undefined } : x,
+          );
+          d.receivables = d.receivables.map((r) => (r.personId === id ? { ...r, person: name } : r));
+          return d;
+        });
+        return null;
+      },
+      removePerson: (id) => {
+        if (data.receivables.some((r) => r.personId === id))
+          return "Esta pessoa tem empréstimos registados. Elimine-os primeiro.";
+        mutate((d) => {
+          d.people = d.people.filter((x) => x.id !== id);
+          return d;
+        });
+        return null;
+      },
+
+      addLoan: (r) => {
+        if (!(r.amount > 0)) return "Indique um valor maior que zero.";
+        if (!r.accountId) return "Escolha a conta de origem.";
+        mutate((d) => {
+          const person = d.people.find((p) => p.id === r.personId);
+          if (!person) return d;
+          const rec: Receivable = { ...r, person: person.name, id: uid(), createdAt: new Date().toISOString() };
           d.receivables.push(rec);
           addMovementInternal(d, {
             type: "loan",
-            description: r.description || `Empréstimo a ${r.person}`,
+            description: r.description || `Empréstimo a ${person.name}`,
             amount: r.amount,
             date: r.date,
             accountId: r.accountId,
@@ -239,19 +389,73 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             notes: r.notes,
           });
           return d;
-        }),
-      addRepayment: ({ receivableId, amount, date, accountId, notes }) =>
+        });
+        return null;
+      },
+      updateLoan: (id, r) => {
+        const rec = data.receivables.find((x) => x.id === id);
+        if (!rec) return "Empréstimo não encontrado.";
+        if (!(r.amount > 0)) return "Indique um valor maior que zero.";
+        if (!r.accountId) return "Escolha a conta de origem.";
+        const person = data.people.find((p) => p.id === r.personId);
+        if (!person) return "Escolha a pessoa.";
+        const repaid = round2(
+          data.movements.filter((m) => m.type === "repayment" && m.receivableId === id).reduce((s2, m) => s2 + m.amount, 0),
+        );
+        if (r.amount + 0.005 < repaid)
+          return `O valor não pode ser inferior ao já devolvido (${repaid.toFixed(2)} €).`;
         mutate((d) => {
-          const rec = d.receivables.find((r) => r.id === receivableId);
+          d.receivables = d.receivables.map((x) =>
+            x.id === id ? { ...x, ...r, person: person.name } : x,
+          );
+          const hasLoanMov = d.movements.some((m) => m.type === "loan" && m.receivableId === id);
+          if (hasLoanMov) {
+            d.movements = d.movements.map((m) =>
+              m.type === "loan" && m.receivableId === id
+                ? { ...m, amount: r.amount, date: r.date, accountId: r.accountId, notes: r.notes, description: r.description || `Empréstimo a ${person.name}` }
+                : m,
+            );
+          } else {
+            addMovementInternal(d, { type: "loan", description: r.description || `Empréstimo a ${person.name}`, amount: r.amount, date: r.date, accountId: r.accountId, receivableId: id, notes: r.notes });
+          }
+          return d;
+        });
+        return null;
+      },
+      addRepayment: ({ receivableId, amount, date, accountId, notes }) => {
+        const rec = data.receivables.find((r) => r.id === receivableId);
+        if (!rec) return "Empréstimo não encontrado.";
+        if (!(amount > 0)) return "Indique um valor maior que zero.";
+        if (!accountId) return "Escolha a conta que recebeu o dinheiro.";
+        const repaid = data.movements
+          .filter((m) => m.type === "repayment" && m.receivableId === receivableId)
+          .reduce((s2, m) => s2 + m.amount, 0);
+        if (round2(repaid + amount) > rec.amount + 0.005)
+          return `Valor superior ao que falta receber (${round2(rec.amount - repaid).toFixed(2)} €).`;
+        mutate((d) => {
           addMovementInternal(d, {
             type: "repayment",
-            description: rec ? `Devolução de ${rec.person}` : "Devolução de empréstimo",
+            description: `Devolução de ${rec.person}`,
             amount,
             date,
             accountId,
             receivableId,
             notes,
           });
+          return d;
+        });
+        return null;
+      },
+      updatePlannedIncome: (month, id, patch) =>
+        mutate((d) => {
+          const plan = getPlanDraft(d, month);
+          plan.incomes = plan.incomes.map((i) => (i.id === id ? { ...i, ...patch } : i));
+          return d;
+        }),
+      updatePlannedExpense: (month, id, patch) =>
+        mutate((d) => {
+          const plan = getPlanDraft(d, month);
+          plan.expenses = plan.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e));
           return d;
         }),
       removeReceivable: (id) =>
