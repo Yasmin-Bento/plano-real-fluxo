@@ -50,16 +50,29 @@ function seedCategories(): Category[] {
 }
 
 function load(): FinanceData {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const fresh = emptyData();
       fresh.categories = seedCategories();
       return fresh;
     }
     const parsed = JSON.parse(raw) as FinanceData;
+    // Cópia de segurança antes da primeira migração (nunca é apagada pela app).
+    if (!Array.isArray(parsed.people) && !localStorage.getItem(`${STORAGE_KEY}.backup-pre-pessoas`)) {
+      localStorage.setItem(`${STORAGE_KEY}.backup-pre-pessoas`, raw);
+    }
     return migrate({ ...emptyData(), ...parsed });
   } catch {
+    // Nunca perder dados ilegíveis: guardar uma cópia antes de continuar.
+    if (raw) {
+      try {
+        localStorage.setItem(`${STORAGE_KEY}.backup-${Date.now()}`, raw);
+      } catch {
+        /* ignora */
+      }
+    }
     return emptyData();
   }
 }
