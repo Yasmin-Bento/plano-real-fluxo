@@ -301,7 +301,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       editMovement: (id, patch) => {
         const mov = data.movements.find((m) => m.id === id);
         if (!mov) return "Movimento não encontrado.";
-        const next = { ...mov, ...patch };
+        const next: Movement = {
+          ...mov,
+          ...patch,
+          description: patch.description ?? mov.description,
+          amount: patch.amount ?? mov.amount,
+          date: patch.date ?? mov.date,
+        };
         if (!(next.amount > 0)) return "O valor tem de ser maior que zero.";
         if (!next.date) return "Indique a data.";
         const exists = (a?: string) => !!a && data.accounts.some((x) => x.id === a);
@@ -332,7 +338,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           }
         }
         mutate((d) => {
-          d.movements = d.movements.map((m) => (m.id === id ? { ...m, ...patch } : m));
+          d.movements = d.movements.map((m) => (m.id === id ? next : m));
           // Manter o registo A Receber sincronizado com o movimento do empréstimo.
           if (next.type === "loan" && next.receivableId) {
             d.receivables = d.receivables.map((r) =>
