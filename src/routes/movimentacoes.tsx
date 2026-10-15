@@ -1,12 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { accountsWithBalances, monthFlow, monthOf } from "@/finance/engine";
+import { accountsWithBalances, filterMovements, movementTotals } from "@/finance/engine";
+import { EditMovementDialog, ConfirmDelete } from "@/components/finance/dialogs";
+import { MovementFilterBar, useMovementFilter } from "@/components/finance/movement-filters";
+import { useNavigate } from "@tanstack/react-router";
+import type { Movement } from "@/finance/types";
 import {
-  currentMonthKey,
   formatDate,
   formatEUR,
-  formatMonth,
   parseAmount,
   todayISO,
 } from "@/finance/format";
@@ -16,7 +18,6 @@ import {
   EmptyState,
   Field,
   Money,
-  MonthNav,
   PageHeader,
   Panel,
   fieldClass,
@@ -43,7 +44,10 @@ export const Route = createFileRoute("/movimentacoes")({
 
 function Movimentacoes() {
   const { data, ready, addMovement, removeMovement } = useFinance();
-  const [month, setMonth] = useState(currentMonthKey());
+  const { state: fState, setState: setFState, filter, reset } = useMovementFilter();
+  const [editing, setEditing] = useState<Movement | null>(null);
+  const [deleting, setDeleting] = useState<Movement | null>(null);
+  const navigate = useNavigate();
   const [type, setType] = useState<MovementType>("expense");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -58,10 +62,20 @@ function Movimentacoes() {
 
   const accounts = accountsWithBalances(data);
   const categories = data.categories.filter((c) => !c.archived);
-  const flow = monthFlow(data, month);
-  const movements = data.movements
-    .filter((m) => monthOf(m.date) === month)
-    .sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)));
+  const movements = filterMovements(data, filter);
+  const totals = movementTotals(movements);
+  const categoryName = (id?: string) => data.categories.find((c) => c.id === id)?.name;
+  const openEdit = (m: Movement) => {
+    // Empréstimos ligados a A Receber editam-se no perfil da pessoa (mantém tudo sincronizado).
+    if (m.type === "loan" && m.receivableId) {
+      const rec = data.receivables.find((r) => r.id === m.receivableId);
+      if (rec?.personId) {
+        void navigate({ to: "/a-receber/$personId", params: { personId: rec.personId }, search: { loan: rec.id } });
+        return;
+      }
+    }
+    setEditing(m);
+  };
 
   const accountName = (id?: string) =>
     data.accounts.find((a) => a.id === id)?.name ?? "—";
@@ -103,9 +117,7 @@ function Movimentacoes() {
       <PageHeader
         title="Movimentações"
         subtitle="O que realmente aconteceu ao seu dinheiro. Os saldos atualizam automaticamente."
-      >
-        <MonthNav month={month} onChange={setMonth} />
-      </PageHeader>
+      />
 
       {accounts.length === 0 ? (
         <Panel>
@@ -251,26 +263,38 @@ function Movimentacoes() {
         </Panel>
       )}
 
-      <Panel title={`Resumo de ${formatMonth(month)}`}>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <SmallStat label="Entradas" value={flow.income} tone="positive" />
-          <SmallStat label="Saídas" value={flow.expenses} tone="negative" />
-          <SmallStat label="Balanço" value={flow.balance} tone="auto" />
-        </div>
+      <Panel title="Filtros">
+        <MovementFilterBar state={fState} setState={setFState} reset={reset} />
       </Panel>
 
-      <Panel title="Histórico do mês">
+      <Panel title="Resultado dos filtros">
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-border px-4 py-3">
+            <p className="text-xs text-muted-foreground">Movimentos</p>
+            <p className="mt-1 font-display text-lg font-semibold tabular-nums">{totals.count}</p>
+          </div>
+          <SmallStat label="Entradas (receitas)" value={totals.income} tone="positive" />
+          <SmallStat label="Saídas (despesas)" value={totals.expenses} tone="negative" />
+          <SmallStat label="Resultado" value={totals.net} tone="auto" />
+        </div>
+        {totals.loansOut > 0 || totals.repaymentsIn > 0 || totals.transfers > 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Não contam como entradas/saídas: empréstimos concedidos {formatEUR(totals.loansOut)} ·
+            devoluções recebidas {formatEUR(totals.repaymentsIn)} · transferências internas{" "}
+            {formatEUR(totals.transfers)}.
+          </p>
+        ) : null}
+      </Panel>
+
+      <Panel title="Histórico">
         {movements.length === 0 ? (
-          <EmptyState>Sem movimentos neste mês.</EmptyState>
+          <EmptyState>Nenhum movimento corresponde aos filtros.</EmptyState>
         ) : (
           <ul className="divide-y divide-border/60">
             {movements.map((m) => {
               const sign =
-                m.type === "income" || m.type === "repayment"
-                  ? 1
-                  : m.type === "transfer"
-                    ? 0
-                    : -1;
+                m.type === "income" || m.type === "repayment" ? 1 : m.type === "transfer" ? 0 : -1;
+              const cat = categoryName(m.categoryId);
               return (
                 <li key={m.id} className="flex items-start gap-3 py-3">
                   <div className="min-w-0 flex-1">
@@ -280,30 +304,25 @@ function Movimentacoes() {
                       {m.type === "transfer"
                         ? ` · ${accountName(m.fromAccountId)} → ${accountName(m.toAccountId)}`
                         : ` · ${accountName(m.accountId)}`}
-                      {m.categoryId
-                        ? ` · ${data.categories.find((c) => c.id === m.categoryId)?.name ?? ""}`
-                        : ""}
-                      {m.plannedItemId ? " · do plano" : ""}
+                      {cat ? ` · ${cat}` : ""}
                     </p>
+                    {m.notes ? <p className="text-xs text-muted-foreground/80">{m.notes}</p> : null}
                   </div>
-                  <div className="text-right">
-                    {sign === 0 ? (
-                      <span className="font-display text-sm tabular-nums text-muted-foreground">
-                        {formatEUR(m.amount)}
-                      </span>
-                    ) : (
-                      <Money value={sign * m.amount} signed className="text-sm" />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        removeMovement(m.id);
-                        toast.success("Movimento eliminado.");
-                      }}
-                      className="block w-full text-right text-[11px] text-destructive underline"
-                    >
-                      Eliminar
-                    </button>
+                  <div className="shrink-0 space-y-1 text-right">
+                    <Money
+                      value={sign === 0 ? m.amount : sign * m.amount}
+                      tone={sign === 0 ? "neutral" : "auto"}
+                      signed={sign !== 0}
+                      className="text-sm font-semibold"
+                    />
+                    <div className="flex justify-end gap-3 text-[11px]">
+                      <button type="button" onClick={() => openEdit(m)} className="text-primary underline">
+                        Editar
+                      </button>
+                      <button type="button" onClick={() => setDeleting(m)} className="text-destructive underline">
+                        Eliminar
+                      </button>
+                    </div>
                   </div>
                 </li>
               );
@@ -311,6 +330,23 @@ function Movimentacoes() {
           </ul>
         )}
       </Panel>
+
+      <EditMovementDialog movement={editing} onClose={() => setEditing(null)} />
+      <ConfirmDelete
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Eliminar movimento?"
+        description={
+          deleting?.type === "loan" && deleting.receivableId
+            ? "Este empréstimo e todas as suas devoluções serão eliminados. Os saldos são recalculados."
+            : "Os saldos das contas serão recalculados."
+        }
+        onConfirm={() => {
+          if (deleting) removeMovement(deleting.id);
+          setDeleting(null);
+          toast.success("Movimento eliminado.");
+        }}
+      />
     </div>
   );
 }
