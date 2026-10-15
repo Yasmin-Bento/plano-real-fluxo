@@ -20,6 +20,7 @@ const NAV = [
   { to: "/planeamento", label: "Planeamento" },
   { to: "/movimentacoes", label: "Movimentações" },
   { to: "/a-receber", label: "A Receber" },
+  { to: "/relatorios", label: "Relatórios" },
   { to: "/configuracoes", label: "Configurações" },
 ] as const;
 
