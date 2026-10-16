@@ -2,7 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Modal, ghostBtn, primaryBtn } from "@/components/finance/dialogs";
 import { toast } from "sonner";
-import { accountsWithBalances, getPlan, planSummary, statementsDueInMonth } from "@/finance/engine";
+import { accountsWithBalances, getPlan, planSummary, statementsDueInMonth, subscriptionOccurrences } from "@/finance/engine";
 import {
   currentMonthKey,
   formatDate,
@@ -76,6 +76,9 @@ function Planeamento() {
   const plan = getPlan(data, month);
   const summary = planSummary(data, month, currentMonthKey());
   const cardDue = statementsDueInMonth(data, month);
+  const subOccurrences = subscriptionOccurrences(data, `${month}-01`, addMonths(month, 1) + "-01").filter(
+    (o) => o.date.slice(0, 7) === month,
+  );
   const accounts = accountsWithBalances(data);
   const categories = data.categories.filter((c) => !c.archived);
   const categoryName = (id?: string) =>
@@ -105,7 +108,14 @@ function Planeamento() {
             label="− Compromissos planeados"
             value={-summary.plannedCommitments}
             tone="negative"
-            hint={summary.cardStatementsDue > 0.005 ? "inclui faturas de cartão" : undefined}
+            hint={
+              [
+                summary.cardStatementsDue > 0.005 ? "inclui faturas de cartão" : "",
+                summary.subscriptionForecast > 0.005 ? "inclui assinaturas previstas" : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined
+            }
           />
           <StatRow
             label="− Orçamento pessoal"
@@ -159,6 +169,33 @@ function Planeamento() {
                 <span className="tabular-nums">
                   {formatEUR(st.total)}
                   {st.paid > 0.005 ? <span className="text-xs text-muted-foreground"> · falta {formatEUR(st.remaining)}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+
+      {subOccurrences.length > 0 ? (
+        <Panel
+          title="Assinaturas previstas"
+          description="Cobranças ainda não confirmadas deste mês. Confirme cada pagamento na página Assinaturas — só aí é que o custo passa a ser real."
+          action={
+            <Link to="/assinaturas" className="text-sm font-medium text-primary underline">
+              Ver assinaturas
+            </Link>
+          }
+        >
+          <ul className="divide-y divide-border/60 text-sm">
+            {subOccurrences.map((o) => (
+              <li key={o.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>{o.subscription.name}</span>
+                <span className="text-xs text-muted-foreground">prevista para {formatDate(o.date)}</span>
+                <span className="tabular-nums">
+                  {formatMoney(o.subscription.amount, o.subscription.currency)}
+                  {o.estimatedMain !== null && o.subscription.currency !== (data.settings?.mainCurrency ?? "EUR") ? (
+                    <span className="text-xs text-muted-foreground"> · ≈ {formatEUR(o.estimatedMain)}</span>
+                  ) : null}
                 </span>
               </li>
             ))}
