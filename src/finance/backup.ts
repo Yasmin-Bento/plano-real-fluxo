@@ -87,23 +87,23 @@ export function validateBackup(raw: string): BackupValidation {
   if (!isObj(parsed)) {
     return { ok: false, errors: ["O ficheiro não tem a estrutura de um backup."], warnings };
   }
-  if (parsed.format !== BACKUP_FORMAT) {
+  if (parsed["format"] !== BACKUP_FORMAT) {
     return {
       ok: false,
       errors: ["Este ficheiro não foi criado por esta aplicação (formato desconhecido)."],
       warnings,
     };
   }
-  if (typeof parsed.backupVersion !== "number" || parsed.backupVersion > BACKUP_VERSION) {
+  if (typeof parsed["backupVersion"] !== "number" || parsed["backupVersion"] > BACKUP_VERSION) {
     return {
       ok: false,
       errors: [
-        `Versão de backup não suportada (${String(parsed.backupVersion)}). Atualize a aplicação.`,
+        `Versão de backup não suportada (${String(parsed["backupVersion"])}). Atualize a aplicação.`,
       ],
       warnings,
     };
   }
-  const d = parsed.data;
+  const d = parsed["data"];
   if (!isObj(d)) {
     return { ok: false, errors: ["O backup não contém dados financeiros."], warnings };
   }
