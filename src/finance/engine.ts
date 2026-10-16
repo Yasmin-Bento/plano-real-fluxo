@@ -1101,8 +1101,10 @@ export function savingsRecommendation(data: FinanceData, today: string): Savings
   );
   const obligations = round2(pendingPlan + cardDue + subs);
 
+  // A almofada (reservado do plano) já está excluída de `unrestricted` —
+  // mostra-se ao utilizador, mas não se subtrai outra vez.
   const buffer = round2(plan.reserved);
-  const safeToSave = round2(Math.max(0, unrestricted - obligations - buffer));
+  const safeToSave = round2(Math.max(0, unrestricted - obligations));
 
   // Distribuir pelas metas ativas: prioridade, depois prazo mais próximo.
   const active = goalViews(data, today)
