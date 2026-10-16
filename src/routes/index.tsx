@@ -205,7 +205,7 @@ function Dashboard() {
           <BigStat
             label="Livre para gastar"
             value={plan.freeToSpend}
-            note="Dinheiro agora − reservado − comprometido"
+            note="Dinheiro agora − reservado − comprometido − metas"
             highlight
           />
         </div>

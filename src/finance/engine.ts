@@ -333,7 +333,9 @@ export function planSummary(
     openingPosition + expectedIncome - plannedCommitments - personalBudget,
   );
   const accessible = moneyNow(data).total;
-  const freeToSpend = round2(accessible - reserved - pendingCommitments);
+  // Jarros virtuais (metas) também ficam de fora do livre — o dinheiro continua
+  // nas contas, mas está reservado e não pode ser contado duas vezes.
+  const freeToSpend = round2(accessible - reserved - pendingCommitments - totalJarReserved(data));
 
   return {
     month,
