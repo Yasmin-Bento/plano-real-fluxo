@@ -101,7 +101,16 @@ function migrate(d: FinanceData): FinanceData {
     }
     return { ...r, personId: p.id };
   });
-  return { ...d, people, receivables };
+  // Fase 3: listas novas acrescentadas sem tocar nos registos existentes.
+  return {
+    ...d,
+    people,
+    receivables,
+    creditCards: Array.isArray(d.creditCards) ? d.creditCards : [],
+    cardPurchases: Array.isArray(d.cardPurchases) ? d.cardPurchases : [],
+    cardPayments: Array.isArray(d.cardPayments) ? d.cardPayments : [],
+    settings: d.settings && typeof d.settings === "object" ? d.settings : {},
+  };
 }
 
 export interface LoanInput {

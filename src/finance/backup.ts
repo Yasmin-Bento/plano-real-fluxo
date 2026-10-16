@@ -224,7 +224,7 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       err(`A conta "${a.name}" tem um saldo inicial inválido.`);
     if (a.type === "pocket" && (!a.parentId || !accIds.has(a.parentId)))
       err(`O cofrinho "${a.name}" não está ligado a uma conta bancária válida.`);
-    const b = accountBalance(a, data.movements);
+    const b = accountBalance(a, data.movements, undefined, data.cardPayments ?? []);
     if (!Number.isFinite(b)) err(`Não foi possível calcular o saldo da conta "${a.name}".`);
   }
 

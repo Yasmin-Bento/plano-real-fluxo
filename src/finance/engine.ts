@@ -73,11 +73,17 @@ export function accountBalance(
   account: Account,
   movements: Movement[],
   before?: string,
+  cardPayments: CardPayment[] = [],
 ): number {
   let total = account.initialBalance;
   for (const m of movements) {
     if (before && m.date >= before) continue;
     total += movementDelta(m, account.id);
+  }
+  // Pagamento de fatura: sai dinheiro da conta (liquidação de dívida, não consumo).
+  for (const p of cardPayments) {
+    if (before && p.date >= before) continue;
+    if (p.accountId === account.id) total -= p.amount;
   }
   return round2(total);
 }
@@ -93,7 +99,7 @@ export interface AccountWithBalance extends Account {
 export function accountsWithBalances(data: FinanceData): AccountWithBalance[] {
   return activeAccounts(data).map((a) => ({
     ...a,
-    balance: accountBalance(a, data.movements),
+    balance: accountBalance(a, data.movements, undefined, data.cardPayments ?? []),
   }));
 }
 
@@ -114,7 +120,7 @@ export function moneyNow(data: FinanceData, before?: string): MoneyNow {
   let inCash = 0;
   let restricted = 0;
   for (const a of activeAccounts(data)) {
-    const b = accountBalance(a, data.movements, before);
+    const b = accountBalance(a, data.movements, before, data.cardPayments ?? []);
     if (a.type === "bank") inBanks += b;
     else if (a.type === "pocket") inPockets += b;
     else if (a.type === "cash") inCash += b;
