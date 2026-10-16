@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { AlertTriangle, ArrowRight, Banknote, Landmark, PiggyBank, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, Banknote, Info, Landmark, PiggyBank, Wallet } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   accountsWithBalances,
   addMonths,
@@ -416,92 +417,163 @@ function UpcomingLink({ item, children }: { item: UpcomingPayment; children: Rea
 
 /* ---------------------------------------------------- Previsões -------- */
 
+function DetailButton({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={label}
+        title={label}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        <Info className="h-4 w-4" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 space-y-1.5 text-sm">
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function DetailRow({ label, value, strong, signed }: { label: string; value: number; strong?: boolean; signed?: boolean }) {
+  return (
+    <div className={cn("flex items-baseline justify-between gap-3", strong && "border-t border-border pt-1.5 font-semibold")}>
+      <span className={strong ? "" : "text-muted-foreground"}>{label}</span>
+      <span className="font-display tabular-nums">{formatEUR(value, signed ? { signed: true } : undefined)}</span>
+    </div>
+  );
+}
+
 function ForecastCard({ month }: { month: string }) {
-  const { data } = useFinance();
-  const flow = monthFlow(data, month);
-  const plan = planSummary(data, month, currentMonthKey());
-  const confirmedIn = flow.income;
-  const confirmedOut = round(flow.expenses + flow.cardPaid);
-  const expectedIn = Math.max(0, round(plan.expectedIncome - flow.income));
-  const expectedOut = plan.pendingCommitments;
-  const totalIn = round(confirmedIn + expectedIn);
-  const totalOut = round(confirmedOut + expectedOut);
-  const max = Math.max(totalIn, totalOut, 1);
+  const { data, today } = useFinance();
+  // Mesma fonte que o Balanço real: monthCashView.
+  const v = monthCashView(data, month, today);
+  const isPast = month < currentMonthKey();
+  const current = v.accountsTotal;
+  const max = Math.max(current + v.futureIn, v.projectedEnd, 1);
+  const pctOf = (n: number) => `${Math.max(0, Math.min(100, (n / max) * 100))}%`;
+  const keep = Math.max(0, Math.min(current, v.projectedEnd));
+  const lost = Math.max(0, Math.min(current, v.futureOut) - Math.max(0, v.futureIn - 0) * 0);
 
   return (
     <section className={cardBox}>
-      <CardTitle to="/planeamento" hint={formatMonth(month)}>
-        Previsões
-      </CardTitle>
-      <StackRow
-        label="Entradas previstas"
-        total={totalIn}
-        a={confirmedIn}
-        b={expectedIn}
-        max={max}
-        aLabel="Confirmadas"
-        bLabel="Esperadas"
-        color="var(--chart-1)"
-      />
-      <div className="h-4" />
-      <StackRow
-        label="Saídas previstas"
-        total={totalOut}
-        a={confirmedOut}
-        b={expectedOut}
-        max={max}
-        aLabel="Confirmadas"
-        bLabel="Previstas"
-        color="var(--chart-2)"
-      />
-      <div className="mt-4 flex items-baseline justify-between border-t border-border pt-3">
-        <span className="text-sm font-semibold">Resultado previsto</span>
-        <Money value={totalIn - totalOut} signed className="text-lg font-semibold" />
+      <div className="flex items-start justify-between gap-2">
+        <CardTitle to="/planeamento" hint={formatMonth(month)}>
+          Previsões
+        </CardTitle>
+        <DetailButton label="Ver cálculo da previsão">
+          <DetailRow label="Saldo atual (contas acessíveis)" value={current} />
+          <DetailRow label="Entradas futuras esperadas" value={v.futureIn} />
+          <DetailRow label="Saídas futuras previstas" value={-v.futureOut} />
+          <DetailRow label="Saldo previsto no fim do mês" value={v.projectedEnd} strong />
+          <p className="pt-1 text-xs text-muted-foreground">
+            Movimentos já confirmados estão no saldo atual e não são descontados outra vez. Saídas
+            futuras = plano, faturas e assinaturas ainda por pagar. Transferências internas e jarros
+            não contam.
+          </p>
+          <Link to="/planeamento" className="text-xs font-medium text-primary underline">
+            Ver no Planeamento
+          </Link>
+        </DetailButton>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Confirmado = movimentos reais e faturas pagas. Previsto = plano, faturas e assinaturas ainda por
-        acontecer. Compras no cartão só contam quando a fatura é paga.
+
+      <p className="text-xs text-muted-foreground">
+        {isPast ? "Saldo no fim do mês" : "Saldo previsto no fim do mês"}
       </p>
-      <Link to="/planeamento" className="mt-3 inline-block text-sm font-medium text-primary underline">
-        Abrir Planeamento
-      </Link>
+      <Money value={v.projectedEnd} className="text-2xl font-semibold" />
+
+      <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+        <div style={{ width: pctOf(keep), background: "var(--chart-1)" }} />
+        <div style={{ width: pctOf(Math.min(lost, current - keep)), background: "var(--chart-2)" }} />
+        <div style={{ width: pctOf(Math.max(0, v.projectedEnd - current)), background: "var(--chart-1)", opacity: 0.4 }} />
+      </div>
+
+      <div className="mt-3 space-y-1 text-sm">
+        <DetailRow label="Saldo atual" value={current} />
+        <DetailRow label="Entradas futuras" value={v.futureIn} signed />
+        <DetailRow label="Saídas futuras" value={-v.futureOut} signed />
+      </div>
     </section>
   );
 }
 
-function StackRow(p: {
-  label: string;
-  total: number;
-  a: number;
-  b: number;
-  max: number;
-  aLabel: string;
-  bLabel: string;
-  color: string;
-}) {
-  const wa = (Math.max(0, p.a) / p.max) * 100;
-  const wb = (Math.max(0, p.b) / p.max) * 100;
+/* --------------------------------------------------- Balanço real ------ */
+
+function RealBalanceCard({ month }: { month: string }) {
+  const { data, today } = useFinance();
+  const v = monthCashView(data, month, today);
+  const flow = monthFlow(data, month);
+  const isFutureOrCurrent = month >= currentMonthKey();
+  const den = v.available;
+  const used = Math.max(0, v.cashOut);
+  const left = v.remaining;
+  const usedPct = den > 0.005 ? Math.min(100, Math.round((used / den) * 100)) : 0;
+  const leftPct = den > 0.005 ? Math.max(0, 100 - usedPct) : 0;
+  const cardDebt = totalCardDebt(data);
+
   return (
-    <div>
-      <div className="mb-1 flex justify-between text-sm">
-        <span>{p.label}</span>
-        <span className="font-display font-semibold tabular-nums">{formatEUR(p.total)}</span>
+    <section className={cardBox}>
+      <div className="flex items-start justify-between gap-2">
+        <CardTitle hint={formatMonth(month)}>Balanço real</CardTitle>
+        <DetailButton label="Ver cálculo do balanço">
+          <DetailRow label="Saldo trazido do mês anterior" value={v.carriedIn} />
+          <DetailRow label="Receitas reais do mês" value={v.income} />
+          <DetailRow label="Devoluções recebidas" value={v.repaymentsIn} />
+          <DetailRow label="Total disponível no mês" value={v.available} strong />
+          <DetailRow label="Despesas pagas" value={-v.expenses} />
+          <DetailRow label="Empréstimos concedidos" value={-v.loansOut} />
+          {v.cardPaid > 0.005 ? <DetailRow label="Faturas de cartão pagas" value={-v.cardPaid} /> : null}
+          <DetailRow label="Saldo restante" value={v.remaining} strong />
+          {isFutureOrCurrent ? (
+            <>
+              <DetailRow label="Entradas futuras esperadas" value={v.futureIn} />
+              <DetailRow label="Saídas futuras previstas" value={-v.futureOut} />
+            </>
+          ) : null}
+          <DetailRow label="Saldo previsto no fim do mês" value={v.projectedEnd} strong />
+          <p className="pt-1 text-xs text-muted-foreground">
+            Resultado operacional (receitas − despesas): {formatEUR(v.operatingResult, { signed: true })}.
+            Transferências internas não contam; jarros fazem parte do saldo.
+            {flow.cardSpending > 0.005
+              ? ` Compras no cartão este mês: ${formatEUR(flow.cardSpending)} (ainda não saíram da conta).`
+              : ""}
+            {cardDebt > 0.005 ? ` Dívida de cartões em aberto: ${formatEUR(cardDebt)}.` : ""}
+          </p>
+        </DetailButton>
       </div>
-      <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
-        <div style={{ width: `${wa}%`, background: p.color }} />
-        <div style={{ width: `${wb}%`, background: p.color, opacity: 0.35 }} />
+
+      <p className="text-xs text-muted-foreground">Saldo restante</p>
+      <Money value={left} className="text-2xl font-semibold" />
+
+      <div
+        className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-muted"
+        role="img"
+        aria-label={`${usedPct}% utilizado, ${leftPct}% restante`}
+      >
+        <div style={{ width: `${usedPct}%`, background: "var(--chart-2)" }} />
+        <div style={{ width: `${leftPct}%`, background: "var(--chart-1)" }} />
       </div>
-      <div className="mt-1 flex justify-between text-xs text-muted-foreground">
-        <span>
-          {p.aLabel}: {formatEUR(p.a)}
+      <div className="mt-1 flex justify-between text-xs text-muted-foreground tabular-nums">
+        <span>{usedPct}% utilizado</span>
+        <span>{leftPct}% restante</span>
+      </div>
+
+      <div className="mt-4 flex items-baseline justify-between border-t border-border pt-3">
+        <span className="text-sm text-muted-foreground">
+          {isFutureOrCurrent ? "Saldo previsto no fim do mês" : "Saldo no fim do mês"}
         </span>
-        <span>
-          {p.bLabel}: {formatEUR(p.b)}
-        </span>
+        <Money value={v.projectedEnd} tone="neutral" className="text-lg font-semibold" />
       </div>
-    </div>
+
+      {Math.abs(v.difference) > 0.005 ? (
+        <p className="mt-3 text-xs text-[var(--color-loss)]">
+          Diferença de {formatEUR(v.difference, { signed: true })} face ao saldo das contas (
+          {formatEUR(v.accountsTotal)}). Nenhum saldo foi alterado.
+        </p>
+      ) : null}
+    </section>
   );
 }
+
 
 function round(n: number) {
   return Math.round(n * 100) / 100;
@@ -554,113 +626,6 @@ function GoalsCard() {
 
 /* ---------------------------------------------------- Balanço real ----- */
 
-function RealBalanceCard({ month }: { month: string }) {
-  const { data, today } = useFinance();
-  const v = monthCashView(data, month, today);
-  const flow = monthFlow(data, month);
-  const isFutureOrCurrent = month >= currentMonthKey();
-  const den = v.available;
-  const pct = (n: number) => (den > 0.005 ? Math.round((n / den) * 100) : 0);
-  const used = Math.max(0, v.cashOut);
-  const left = v.remaining;
-
-  const row = (label: string, value: number, strong?: boolean) => (
-    <div
-      className={cn(
-        "flex items-baseline justify-between text-sm",
-        strong && "border-t border-border pt-2 font-semibold",
-      )}
-    >
-      <span className={strong ? "" : "text-muted-foreground"}>{label}</span>
-      <span className="font-display tabular-nums">{formatEUR(value)}</span>
-    </div>
-  );
-
-  return (
-    <section className={cardBox}>
-      <CardTitle hint={formatMonth(month)}>Balanço real</CardTitle>
-
-      <div className="rounded-xl bg-muted/60 px-3 py-2">
-        <p className="text-xs text-muted-foreground">Saldo restante</p>
-        <Money value={left} className="text-2xl font-semibold" />
-      </div>
-
-      <div className="mt-4 space-y-1.5">
-        {row("Saldo trazido do mês anterior", v.carriedIn)}
-        {row("Receitas reais do mês", v.income)}
-        {v.repaymentsIn > 0.005 ? row("Devoluções recebidas", v.repaymentsIn) : null}
-        {row("Total disponível no mês", v.available, true)}
-        {row("Saídas reais do mês", v.cashOut)}
-        <div className="pl-3 text-xs text-muted-foreground">
-          Despesas {formatEUR(v.expenses)}
-          {v.loansOut > 0.005 ? ` · Empréstimos concedidos ${formatEUR(v.loansOut)}` : ""}
-          {v.cardPaid > 0.005 ? ` · Faturas pagas ${formatEUR(v.cardPaid)} (liquidação de dívida)` : ""}
-        </div>
-        {row("Saldo restante", v.remaining, true)}
-      </div>
-
-      <div className="mt-4 space-y-2">
-        <div>
-          <div className="mb-1 flex justify-between text-xs">
-            <span>Já saiu: {formatEUR(used)}</span>
-            <span className="tabular-nums">{pct(used)}% usado</span>
-          </div>
-          <Bar value={used} max={den} color="var(--chart-2)" />
-        </div>
-        <div>
-          <div className="mb-1 flex justify-between text-xs">
-            <span>Resta: {formatEUR(left)}</span>
-            <span className="tabular-nums">{pct(Math.max(0, left))}% restante</span>
-          </div>
-          <Bar value={Math.max(0, left)} max={den} color="var(--chart-1)" />
-        </div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <div className="rounded-xl bg-muted/60 px-3 py-2">
-          <p className="text-xs text-muted-foreground">
-            {isFutureOrCurrent ? "Saldo previsto no fim do mês" : "Saldo no fim do mês"}
-          </p>
-          <Money value={v.projectedEnd} tone="neutral" className="text-lg font-semibold" />
-          <p className="text-[11px] text-muted-foreground">
-            {isFutureOrCurrent
-              ? `atual + esperado ${formatEUR(v.futureIn)} − previsto ${formatEUR(v.futureOut)}`
-              : "valor real"}
-          </p>
-        </div>
-        <div className="rounded-xl bg-muted/60 px-3 py-2">
-          <p className="text-xs text-muted-foreground">Resultado operacional</p>
-          <Money value={v.operatingResult} signed className="text-base font-semibold" />
-          <p className="text-[11px] text-muted-foreground">receitas − despesas</p>
-        </div>
-      </div>
-
-      {Math.abs(v.difference) > 0.005 ? (
-        <p className="mt-3 text-xs text-[var(--color-loss)]">
-          Diferença de {formatEUR(v.difference, { signed: true })} face ao saldo das contas (
-          {formatEUR(v.accountsTotal)}). Pode resultar de transferências de/para saldos restritos
-          ou contas arquivadas. Nenhum saldo foi alterado.
-        </p>
-      ) : (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Confere com o saldo das contas acessíveis ({formatEUR(v.accountsTotal)}). Transferências
-          internas não contam; jarros são parte deste saldo, não dinheiro extra.
-        </p>
-      )}
-      {flow.cardSpending > 0.005 ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {formatEUR(flow.cardSpending)} em compras no cartão este mês (consumo; ainda não saiu da
-          conta).
-        </p>
-      ) : null}
-      {totalCardDebt(data) > 0.005 ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Dívida de cartões em aberto: {formatEUR(totalCardDebt(data))}
-        </p>
-      ) : null}
-    </section>
-  );
-}
 
 /* ------------------------------------------------------- A Receber ----- */
 
