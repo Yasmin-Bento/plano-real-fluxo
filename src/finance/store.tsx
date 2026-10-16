@@ -173,6 +173,12 @@ interface FinanceContextValue {
     actual: { amount: number; date: string; accountId: string; categoryId?: string | undefined },
   ) => void;
   unmarkPlannedExpense: (month: string, itemId: string) => void;
+  /**
+   * Substitui TODOS os dados por um backup já validado.
+   * Só deve ser chamada depois de validação completa, confirmação explícita
+   * do utilizador e descarga automática de um backup do estado atual.
+   */
+  importData: (d: FinanceData) => void;
   resetAll: () => void;
 }
 
@@ -541,6 +547,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           d.movements = d.movements.filter((m) => m.id !== item.movementId);
           item.movementId = undefined;
           return d;
+        }),
+
+      importData: (incoming) =>
+        mutate(() => {
+          // Cópia de segurança do estado atual antes de substituir (nunca apagada pela app).
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) localStorage.setItem(`${STORAGE_KEY}.backup-pre-import`, raw);
+          } catch {
+            /* ignora */
+          }
+          return migrate({ ...emptyData(), ...structuredClone(incoming) });
         }),
 
       resetAll: () =>
