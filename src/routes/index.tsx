@@ -375,7 +375,7 @@ function UpcomingCard({ month }: { month: string }) {
 
   return (
     <section className={cardBox}>
-      <CardTitle to="/planeamento" hint="Próximos 45 dias e em atraso">
+      <CardTitle to="/planeamento" hint="Pagamentos pendentes do mês e em atraso">
         Próximos pagamentos
       </CardTitle>
       {items.length === 0 ? (
