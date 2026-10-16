@@ -45,12 +45,34 @@ export const Route = createFileRoute("/movimentacoes")({
       },
     ],
   }),
+  validateSearch: (s: Record<string, unknown>): MovSearch => ({
+    categoryId: typeof s.categoryId === "string" ? s.categoryId : undefined,
+    accountId: typeof s.accountId === "string" ? s.accountId : undefined,
+    from: typeof s.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.from) ? s.from : undefined,
+    to: typeof s.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.to) ? s.to : undefined,
+    cards: s.cards === true || s.cards === "1" ? true : undefined,
+  }),
   component: Movimentacoes,
 });
 
+interface MovSearch {
+  categoryId?: string | undefined;
+  accountId?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  cards?: boolean | undefined;
+}
+
 function Movimentacoes() {
   const { data, ready, addMovement, removeMovement } = useFinance();
-  const { state: fState, setState: setFState, filter, reset } = useMovementFilter();
+  const search = Route.useSearch();
+  const { state: fState, setState: setFState, filter, reset } = useMovementFilter({
+    ...(search.from || search.to
+      ? { preset: "custom" as const, from: search.from ?? "", to: search.to ?? "" }
+      : {}),
+    categoryId: search.categoryId ?? "",
+    accountId: search.accountId ?? "",
+  });
   const [editing, setEditing] = useState<Movement | null>(null);
   const [deleting, setDeleting] = useState<Movement | null>(null);
   const navigate = useNavigate();
@@ -63,7 +85,7 @@ function Movimentacoes() {
   const [fromAccountId, setFromAccountId] = useState("");
   const [toAccountId, setToAccountId] = useState("");
   const [notes, setNotes] = useState("");
-  const [showCards, setShowCards] = useState(false);
+  const [showCards, setShowCards] = useState(search.cards === true);
 
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
 
