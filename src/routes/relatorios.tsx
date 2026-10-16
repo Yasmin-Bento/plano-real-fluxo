@@ -3,6 +3,8 @@ import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import {
   RECEIVABLE_STATUS_LABELS,
+  cardActivityTotals,
+  filterCardActivity,
   filterLoans,
   filterMovements,
   loanTotals,
@@ -72,9 +74,28 @@ function Relatorios() {
 function MovementsReport() {
   const { data } = useFinance();
   const { state, setState, filter, reset } = useMovementFilter();
+  const [withCards, setWithCards] = useState(false);
   const movs = filterMovements(data, filter);
   const totals = movementTotals(movs);
   const byCat = spendingByCategory(data, movs);
+  const hasCards = (data.creditCards ?? []).length > 0;
+  const cardRows = withCards && hasCards ? filterCardActivity(data, filter) : [];
+  const cardTotals = cardActivityTotals(cardRows);
+  const cardByCat = (() => {
+    const map = new Map<string, number>();
+    for (const r of cardRows) {
+      if (r.kind !== "purchase") continue;
+      const k = r.categoryId ?? "";
+      map.set(k, (map.get(k) ?? 0) + r.amount);
+    }
+    return [...map.entries()]
+      .map(([k, total]) => ({
+        key: k || "none",
+        name: data.categories.find((c) => c.id === k)?.name ?? "Sem categoria",
+        total,
+      }))
+      .sort((a, b) => b.total - a.total);
+  })();
   const acc = (id?: string) => data.accounts.find((a) => a.id === id)?.name ?? "";
   const cat = (id?: string) => data.categories.find((c) => c.id === id)?.name ?? "";
   const accountCol = (m: (typeof movs)[number]) =>
