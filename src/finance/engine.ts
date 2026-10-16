@@ -159,7 +159,8 @@ export function receivableViews(data: FinanceData, today: string): ReceivableVie
     else if (r.dueDate && r.dueDate < today) status = "atraso";
     else if (repaid > 0.005) status = "parcial";
     else status = "pendente";
-    return { ...r, repaid, remaining, status, repayments };
+    const profile = r.personId ? data.people.find((p) => p.id === r.personId) : undefined;
+    return { ...r, person: profile?.name ?? r.person, repaid, remaining, status, repayments };
   });
 }
 

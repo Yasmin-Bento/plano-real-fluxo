@@ -23,7 +23,7 @@ import {
 
 export const Route = createFileRoute("/a-receber/$personId")({
   validateSearch: (s: Record<string, unknown>): { loan?: string | undefined } => ({
-    loan: typeof s.loan === "string" ? s.loan : undefined,
+    loan: typeof s["loan"] === "string" ? s["loan"] : undefined,
   }),
   head: () => ({
     meta: [
@@ -75,7 +75,7 @@ function PersonPage() {
     return (
       <Panel>
         <EmptyState>
-          Pessoa não encontrada. <Link to="/a-receber/" className="text-primary underline">Voltar a A Receber</Link>
+          Pessoa não encontrada. <Link to="/a-receber" className="text-primary underline">Voltar a A Receber</Link>
         </EmptyState>
       </Panel>
     );
@@ -96,7 +96,7 @@ function PersonPage() {
   return (
     <div className="space-y-5">
       <nav className="text-xs text-muted-foreground">
-        <Link to="/a-receber/" className="hover:text-foreground hover:underline">
+        <Link to="/a-receber" className="hover:text-foreground hover:underline">
           A Receber
         </Link>{" "}
         / <span className="text-foreground">{person.name}</span>
@@ -246,7 +246,7 @@ function PersonPage() {
         onConfirm={() => {
           const err = removePerson(person.id);
           if (err) toast.error(err);
-          else void navigate({ to: "/a-receber/" });
+          else void navigate({ to: "/a-receber" });
         }}
       />
       {openLoan ? <LoanDetail loan={openLoan} personName={person.name} onClose={() => setLoan(undefined)} /> : null}

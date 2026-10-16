@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { Modal, ghostBtn, primaryBtn } from "@/components/finance/dialogs";
 import { toast } from "sonner";
 import { accountsWithBalances, getPlan, planSummary } from "@/finance/engine";
 import {
@@ -47,6 +48,8 @@ function Planeamento() {
     ready,
     addPlannedIncome,
     removePlannedIncome,
+    updatePlannedIncome,
+    updatePlannedExpense,
     addPlannedExpense,
     removePlannedExpense,
     markPlannedExpenseDone,
@@ -62,6 +65,7 @@ function Planeamento() {
   const [expAmount, setExpAmount] = useState("");
   const [expDate, setExpDate] = useState("");
   const [expCategory, setExpCategory] = useState("");
+  const [editItem, setEditItem] = useState<{ kind: "income" | "expense"; id: string } | null>(null);
   const [doneFor, setDoneFor] = useState<string | null>(null);
   const [doneAmount, setDoneAmount] = useState("");
   const [doneDate, setDoneDate] = useState(todayISO());
@@ -225,6 +229,13 @@ function Planeamento() {
                 <Money value={i.amount} tone="neutral" className="text-sm" />
                 <button
                   type="button"
+                  onClick={() => setEditItem({ kind: "income", id: i.id })}
+                  className="text-xs text-primary underline"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
                   onClick={() => removePlannedIncome(month, i.id)}
                   className="text-xs text-destructive underline"
                 >
@@ -346,6 +357,13 @@ function Planeamento() {
                     )}
                     <button
                       type="button"
+                      onClick={() => setEditItem({ kind: "expense", id: e.id })}
+                      className="text-xs text-primary underline"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => removePlannedExpense(month, e.id)}
                       className="text-xs text-destructive underline"
                     >
@@ -418,6 +436,91 @@ function Planeamento() {
           </ul>
         )}
       </Panel>
+      {editItem ? (
+        <PlannedEditDialog
+          kind={editItem.kind}
+          item={
+            editItem.kind === "income"
+              ? plan.incomes.find((i) => i.id === editItem.id)
+              : plan.expenses.find((x) => x.id === editItem.id)
+          }
+          categories={categories}
+          onClose={() => setEditItem(null)}
+          onSave={(patch) => {
+            if (editItem.kind === "income") updatePlannedIncome(month, editItem.id, patch);
+            else updatePlannedExpense(month, editItem.id, patch);
+            toast.success("Item planeado atualizado.");
+            setEditItem(null);
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function PlannedEditDialog({
+  kind,
+  item,
+  categories,
+  onClose,
+  onSave,
+}: {
+  kind: "income" | "expense";
+  item: { description: string; amount: number; date?: string | undefined; categoryId?: string | undefined } | undefined;
+  categories: { id: string; name: string }[];
+  onClose: () => void;
+  onSave: (p: { description: string; amount: number; date: string | undefined; categoryId?: string | undefined }) => void;
+}) {
+  const [description, setDescription] = useState(item?.description ?? "");
+  const [amount, setAmount] = useState(item ? String(item.amount).replace(".", ",") : "");
+  const [date, setDate] = useState(item?.date ?? "");
+  const [categoryId, setCategoryId] = useState(item?.categoryId ?? "");
+  const [error, setError] = useState<string | null>(null);
+  if (!item) return null;
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title={kind === "income" ? "Editar receita prevista" : "Editar compromisso"} description="Alterar o plano nunca altera os saldos reais.">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Descrição" className="sm:col-span-2">
+          <input className={fieldClass} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </Field>
+        <Field label="Valor planeado (€)">
+          <input className={fieldClass} value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)} />
+        </Field>
+        <Field label="Data prevista">
+          <input type="date" className={fieldClass} value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        {kind === "expense" ? (
+          <Field label="Categoria">
+            <select className={fieldClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">Sem categoria</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+      </div>
+      {error ? <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
+      <div className="flex justify-end gap-2">
+        <button type="button" className={ghostBtn} onClick={onClose}>Cancelar</button>
+        <button
+          type="button"
+          className={primaryBtn}
+          onClick={() => {
+            const v = parseAmount(amount);
+            if (!description.trim() || v <= 0) { setError("Preencha descrição e um valor maior que zero."); return; }
+            onSave({
+              description: description.trim(),
+              amount: v,
+              date: date || undefined,
+              ...(kind === "expense" ? { categoryId: categoryId || undefined } : {}),
+            });
+          }}
+        >
+          Guardar
+        </button>
+      </div>
+      {kind === "expense" ? <p className="text-xs text-muted-foreground">Se já foi realizado, o valor real edita-se em Movimentações.</p> : null}
+    </Modal>
   );
 }

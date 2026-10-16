@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as MovimentacoesRouteImport } from './routes/movimentacoes'
 import { Route as PlaneamentoRouteImport } from './routes/planeamento'
+import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as AReceberIndexRouteImport } from './routes/a-receber.index'
 import { Route as AReceberPersonIdRouteImport } from './routes/a-receber.$personId'
 
@@ -36,6 +37,11 @@ const PlaneamentoRoute = PlaneamentoRouteImport.update({
   path: '/planeamento',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RelatoriosRoute = RelatoriosRouteImport.update({
+  id: '/relatorios',
+  path: '/relatorios',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AReceberIndexRoute = AReceberIndexRouteImport.update({
   id: '/a-receber/',
   path: '/a-receber/',
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
+  '/relatorios': typeof RelatoriosRoute
   '/a-receber/$personId': typeof AReceberPersonIdRoute
   '/a-receber/': typeof AReceberIndexRoute
 }
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
+  '/relatorios': typeof RelatoriosRoute
   '/a-receber/$personId': typeof AReceberPersonIdRoute
   '/a-receber': typeof AReceberIndexRoute
 }
@@ -69,6 +77,7 @@ export interface FileRoutesById {
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
+  '/relatorios': typeof RelatoriosRoute
   '/a-receber/$personId': typeof AReceberPersonIdRoute
   '/a-receber/': typeof AReceberIndexRoute
 }
@@ -79,6 +88,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/movimentacoes'
     | '/planeamento'
+    | '/relatorios'
     | '/a-receber/$personId'
     | '/a-receber/'
   fileRoutesByTo: FileRoutesByTo
@@ -87,6 +97,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/movimentacoes'
     | '/planeamento'
+    | '/relatorios'
     | '/a-receber/$personId'
     | '/a-receber'
   id:
@@ -95,6 +106,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/movimentacoes'
     | '/planeamento'
+    | '/relatorios'
     | '/a-receber/$personId'
     | '/a-receber/'
   fileRoutesById: FileRoutesById
@@ -104,6 +116,7 @@ export interface RootRouteChildren {
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   MovimentacoesRoute: typeof MovimentacoesRoute
   PlaneamentoRoute: typeof PlaneamentoRoute
+  RelatoriosRoute: typeof RelatoriosRoute
   AReceberPersonIdRoute: typeof AReceberPersonIdRoute
   AReceberIndexRoute: typeof AReceberIndexRoute
 }
@@ -138,6 +151,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlaneamentoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/relatorios': {
+      id: '/relatorios'
+      path: '/relatorios'
+      fullPath: '/relatorios'
+      preLoaderRoute: typeof RelatoriosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/a-receber/': {
       id: '/a-receber/'
       path: '/a-receber'
@@ -160,6 +180,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfiguracoesRoute: ConfiguracoesRoute,
   MovimentacoesRoute: MovimentacoesRoute,
   PlaneamentoRoute: PlaneamentoRoute,
+  RelatoriosRoute: RelatoriosRoute,
   AReceberPersonIdRoute: AReceberPersonIdRoute,
   AReceberIndexRoute: AReceberIndexRoute,
 }

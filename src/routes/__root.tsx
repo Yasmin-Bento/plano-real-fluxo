@@ -161,13 +161,13 @@ function RootComponent() {
           </main>
 
           <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur sm:hidden">
-            <div className="grid grid-cols-5">
+            <div className="grid grid-cols-6">
               {NAV.map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
                   activeOptions={{ exact: item.to === "/" }}
-                  className="px-1 py-3 text-center text-[11px] leading-tight text-muted-foreground"
+                  className="px-0.5 py-3 text-center text-[10px] leading-tight text-muted-foreground"
                   activeProps={{ className: "font-semibold text-primary" }}
                 >
                   {item.label}
