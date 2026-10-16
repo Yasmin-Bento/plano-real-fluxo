@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -355,6 +355,46 @@ function Movimentacoes() {
             })}
           </ul>
         )}
+        {showCards && cardRows.length > 0 ? (
+          <>
+            <p className="mt-4 border-t border-border pt-3 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Cartões de crédito
+            </p>
+            <ul className="divide-y divide-border/60">
+              {cardRows.map((r) => (
+                <li key={`${r.kind}-${r.id}`} className="flex items-start gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{r.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(r.date)} ·{" "}
+                      {r.kind === "purchase" ? "Compra no cartão" : "Pagamento de fatura"} ·{" "}
+                      {r.cardName}
+                      {r.categoryId ? ` · ${categoryName(r.categoryId) ?? ""}` : ""}
+                    </p>
+                    {r.notes ? <p className="text-xs text-muted-foreground/80">{r.notes}</p> : null}
+                  </div>
+                  <div className="shrink-0 space-y-1 text-right">
+                    <Money
+                      value={-r.amount}
+                      tone="negative"
+                      signed
+                      className="text-sm font-semibold"
+                    />
+                    <div className="flex justify-end text-[11px]">
+                      <Link
+                        to="/cartoes/$cardId"
+                        params={{ cardId: r.cardId }}
+                        className="text-primary underline"
+                      >
+                        Ver no cartão
+                      </Link>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </Panel>
 
       <EditMovementDialog movement={editing} onClose={() => setEditing(null)} />
