@@ -107,7 +107,18 @@ function MovementsReport() {
     downloadCSV(
       `movimentacoes-${stamp}.csv`,
       ["Data", "Tipo", "Descrição", "Categoria", "Conta", "Valor (€)", "Notas"],
-      movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), csvNumber(m.amount), m.notes ?? ""]),
+      [
+        ...movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), csvNumber(m.amount), m.notes ?? ""]),
+        ...cardRows.map((r) => [
+          formatDate(r.date),
+          r.kind === "purchase" ? "Compra no cartão (consumo)" : "Pagamento de fatura (liquidação)",
+          r.description,
+          r.kind === "purchase" ? cat(r.categoryId) : "",
+          r.cardName,
+          csvNumber(r.amount),
+          r.notes ?? "",
+        ]),
+      ],
     );
   const toPDF = () =>
     exportPDF({
@@ -122,6 +133,12 @@ function MovementsReport() {
         ["Empréstimos concedidos (não são despesa)", formatEUR(totals.loansOut)],
         ["Devoluções recebidas (não são receita)", formatEUR(totals.repaymentsIn)],
         ["Transferências internas", formatEUR(totals.transfers)],
+        ...(withCards
+          ? [
+              ["Compras no cartão (consumo na data da compra)", formatEUR(cardTotals.spending)],
+              ["Pagamentos de faturas (liquidação de dívida)", formatEUR(cardTotals.paid)],
+            ]
+          : []),
       ],
       tables: [
         { title: "Despesas por categoria", head: ["Categoria", "Total"], body: byCat.map((c) => [c.name, formatEUR(c.total)]), right: [1] },
