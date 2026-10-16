@@ -134,10 +134,10 @@ function MovementsReport() {
         ["Devoluções recebidas (não são receita)", formatEUR(totals.repaymentsIn)],
         ["Transferências internas", formatEUR(totals.transfers)],
         ...(withCards
-          ? [
+          ? ([
               ["Compras no cartão (consumo na data da compra)", formatEUR(cardTotals.spending)],
               ["Pagamentos de faturas (liquidação de dívida)", formatEUR(cardTotals.paid)],
-            ]
+            ] as [string, string][])
           : []),
       ],
       tables: [
