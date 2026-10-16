@@ -13,6 +13,7 @@ import {
   monthCashView,
   monthFirstDay,
   monthFlow,
+  monthOf,
   moneyNow,
   receivablesOverview,
   totalCardDebt,
@@ -97,7 +98,7 @@ function Dashboard() {
       <div className="grid gap-5 lg:grid-cols-2">
         <MoneyNowCard />
         <FreeCard onShowCalc={() => setShowCalc(true)} />
-        <UpcomingCard />
+        <UpcomingCard month={month} />
         <ForecastCard month={month} />
         <GoalsCard />
         <RealBalanceCard month={month} />
@@ -348,9 +349,20 @@ const STATUS_LABEL: Record<UpcomingPayment["status"], string> = {
   futuro: "Mais tarde",
 };
 
-function UpcomingCard() {
+function UpcomingCard({ month }: { month: string }) {
   const { data, today } = useFinance();
-  const items = upcomingPayments(data, today, addDays(today, 45)).slice(0, 7);
+  // Obrigações com vencimento no mês selecionado + em atraso de meses
+  // anteriores (só quando se vê o mês atual ou um mês futuro). O estado
+  // "em atraso" é sempre calculado contra a data real de hoje.
+  const monthEnd = addDays(monthFirstDay(addMonths(month, 1)), -1);
+  const currentMonth = currentMonthKey();
+  const items = upcomingPayments(data, today, monthEnd)
+    .filter(
+      (i) =>
+        monthOf(i.date) === month ||
+        (month >= currentMonth && i.date < today && monthOf(i.date) < month),
+    )
+    .slice(0, 7);
   const accName = (id?: string) => data.accounts.find((a) => a.id === id)?.name;
   const dot = (s: UpcomingPayment["status"]) =>
     s === "atraso"
