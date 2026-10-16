@@ -72,7 +72,7 @@ interface MovSearch {
 }
 
 function Movimentacoes() {
-  const { data, ready, addMovement, removeMovement } = useFinance();
+  const { data, ready, today, addMovement, removeMovement, saveCardPurchase } = useFinance();
   const search = Route.useSearch();
   const { state: fState, setState: setFState, filter, reset } = useMovementFilter({
     ...(search.from || search.to
@@ -93,6 +93,9 @@ function Movimentacoes() {
   const [fromAccountId, setFromAccountId] = useState("");
   const [toAccountId, setToAccountId] = useState("");
   const [notes, setNotes] = useState("");
+  const [payMethod, setPayMethod] = useState<"account" | "card">("account");
+  const [cardId, setCardId] = useState("");
+  const [installments, setInstallments] = useState("1");
   const [showCards, setShowCards] = useState(search.cards === true);
 
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
