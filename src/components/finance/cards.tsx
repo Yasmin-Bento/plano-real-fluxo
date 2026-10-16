@@ -99,7 +99,7 @@ export function CardDialog({
       notes: notes.trim() || undefined,
     };
     const err = card ? updateCard(card.id, payload) : addCard(payload);
-    if (err) return toast.error(err);
+    if (err) { toast.error(err); return; }
     toast.success(card ? "Cartão atualizado." : "Cartão criado.");
     onOpenChange(false);
   };
@@ -204,7 +204,7 @@ export function PurchaseDialog({
   const schedule = value > 0 && date ? installmentSchedule(card, { id: "x", amount: value, date, installments: n }) : [];
 
   const submit = (confirmPaid = false) => {
-    if (overLimit && !overOk) return toast.error("Esta compra excede o crédito disponível. Reveja e confirme.");
+    if (overLimit && !overOk) { toast.error("Esta compra excede o crédito disponível. Reveja e confirme."); return; }
     const res = saveCardPurchase(
       {
         cardId: card.id,
@@ -218,8 +218,8 @@ export function PurchaseDialog({
       },
       { id: purchase?.id, confirmPaid },
     );
-    if (res.needsConfirm) return setNeedsConfirm(true);
-    if (res.error) return toast.error(res.error);
+    if (res.needsConfirm) { setNeedsConfirm(true); return; }
+    if (res.error) { toast.error(res.error); return; }
     toast.success(purchase ? "Compra atualizada." : "Compra registada.");
     onOpenChange(false);
   };
@@ -347,7 +347,7 @@ export function StatementPaymentDialog({
       { cardId: card.id, statementId, date, accountId, amount: parseAmount(amount), notes: notes.trim() || undefined },
       payment?.id,
     );
-    if (err) return toast.error(err);
+    if (err) { toast.error(err); return; }
     toast.success(payment ? "Pagamento atualizado." : "Pagamento registado.");
     onOpenChange(false);
   };
