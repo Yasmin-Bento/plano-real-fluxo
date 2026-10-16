@@ -142,10 +142,23 @@ function MovementsReport() {
       ],
       tables: [
         { title: "Despesas por categoria", head: ["Categoria", "Total"], body: byCat.map((c) => [c.name, formatEUR(c.total)]), right: [1] },
+        ...(withCards && cardByCat.length > 0
+          ? [{ title: "Compras no cartão por categoria", head: ["Categoria", "Total"], body: cardByCat.map((c) => [c.name, formatEUR(c.total)]), right: [1] }]
+          : []),
         {
           title: "Movimentos",
           head: ["Data", "Tipo", "Descrição", "Categoria", "Conta", "Valor"],
-          body: movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), formatEUR(m.amount)]),
+          body: [
+            ...movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), formatEUR(m.amount)]),
+            ...cardRows.map((r) => [
+              formatDate(r.date),
+              r.kind === "purchase" ? "Compra no cartão" : "Pagamento de fatura",
+              r.description,
+              r.kind === "purchase" ? cat(r.categoryId) : "",
+              r.cardName,
+              formatEUR(r.amount),
+            ]),
+          ],
           right: [5],
         },
       ],
@@ -155,6 +168,12 @@ function MovementsReport() {
     <>
       <Panel title="Filtros">
         <MovementFilterBar state={state} setState={setState} reset={reset} />
+        {hasCards ? (
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={withCards} onChange={(e) => setWithCards(e.target.checked)} />
+            Incluir atividade de cartões de crédito (compras e pagamentos de faturas)
+          </label>
+        ) : null}
       </Panel>
       <Panel
         title="Resumo"
