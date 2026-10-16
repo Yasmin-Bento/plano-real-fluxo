@@ -256,6 +256,16 @@ function MovementsReport() {
                     <td className="py-2 text-right tabular-nums">{formatEUR(m.amount)}</td>
                   </tr>
                 ))}
+                {cardRows.map((r) => (
+                  <tr key={`${r.kind}-${r.id}`} className="border-t border-border/60 text-muted-foreground">
+                    <td className="py-2 whitespace-nowrap">{formatDate(r.date)}</td>
+                    <td className="py-2">{r.kind === "purchase" ? "Compra no cartão" : "Pagamento de fatura"}</td>
+                    <td className="py-2">{r.description}</td>
+                    <td className="py-2">{r.kind === "purchase" ? cat(r.categoryId) : ""}</td>
+                    <td className="py-2">{r.cardName}</td>
+                    <td className="py-2 text-right tabular-nums">{formatEUR(r.amount)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
