@@ -92,8 +92,8 @@ function Assinaturas() {
   const active = subs.filter((s) => s.status === "active");
   const viewMonth = month ?? today.slice(0, 7);
   const charges = subscriptionMonthCharges(data, viewMonth, today);
-  const payments = [...(data.subscriptionPayments ?? [])].sort((a, b) => b.date.localeCompare(a.date));
-  const subName = (id: string) => subs.find((s) => s.id === id)?.name ?? "Assinatura";
+  const unpaid = charges.filter((o) => o.status !== "paga");
+  const paid = charges.filter((o) => o.status === "paga");
 
   const monthlyTotal = round2(
     active.reduce((s, sub) => {
