@@ -15,8 +15,8 @@ import type { FinanceData } from "./types";
 import { emptyData } from "./types";
 
 export const BACKUP_FORMAT = "financas-backup";
-/** v2 (fase 3): inclui cartões, compras e pagamentos de faturas. Backups v1 continuam aceites. */
-export const BACKUP_VERSION = 2;
+/** v3 (fase 3b): inclui assinaturas, pagamentos de assinaturas, metas e jarros. v1/v2 continuam aceites. */
+export const BACKUP_VERSION = 3;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -33,6 +33,10 @@ export interface BackupFile {
     creditCards?: number;
     cardPurchases?: number;
     cardPayments?: number;
+    subscriptions?: number;
+    subscriptionPayments?: number;
+    goals?: number;
+    jarMovements?: number;
   };
   data: FinanceData;
 }
@@ -54,6 +58,10 @@ export function buildBackup(data: FinanceData): BackupFile {
       creditCards: (data.creditCards ?? []).length,
       cardPurchases: (data.cardPurchases ?? []).length,
       cardPayments: (data.cardPayments ?? []).length,
+      subscriptions: (data.subscriptions ?? []).length,
+      subscriptionPayments: (data.subscriptionPayments ?? []).length,
+      goals: (data.goals ?? []).length,
+      jarMovements: (data.jarMovements ?? []).length,
     },
     data,
   };
