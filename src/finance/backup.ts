@@ -110,10 +110,10 @@ export function validateBackup(raw: string): BackupValidation {
   for (const key of ["accounts", "categories", "movements", "receivables", "people"] as const) {
     if (!Array.isArray(d[key])) errors.push(`Falta a lista de ${key} no backup.`);
   }
-  if (!isObj(d.plans)) errors.push("Falta o planeamento (plans) no backup.");
+  if (!isObj(d["plans"])) errors.push("Falta o planeamento (plans) no backup.");
   if (errors.length) return { ok: false, errors, warnings };
 
-  const data = { ...emptyData(), ...(d as FinanceData) };
+  const data = { ...emptyData(), ...(d as unknown as FinanceData) };
 
   // Identificadores duplicados.
   const dupCheck = (label: string, ids: (string | undefined)[]) => {
@@ -166,8 +166,8 @@ export function validateBackup(raw: string): BackupValidation {
     errors,
     warnings,
     summary: {
-      exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : "desconhecida",
-      schemaVersion: typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : 1,
+      exportedAt: typeof parsed["exportedAt"] === "string" ? parsed["exportedAt"] : "desconhecida",
+      schemaVersion: typeof parsed["schemaVersion"] === "number" ? parsed["schemaVersion"] : 1,
       accounts: data.accounts.length,
       categories: data.categories.length,
       movements: data.movements.length,
