@@ -138,6 +138,38 @@ function checkCard(c: Omit<CreditCard, "id" | "createdAt">, data: FinanceData): 
   return null;
 }
 
+type SubscriptionInput = Omit<Subscription, "id" | "createdAt" | "status">;
+
+function checkSubscription(s: SubscriptionInput, data: FinanceData): string | null {
+  if (!s.name.trim()) return "Indique o nome da assinatura.";
+  if (!(s.amount > 0)) return "O valor tem de ser maior que zero.";
+  if (!/^[A-Z]{3}$/.test(s.currency)) return "Escolha a moeda da assinatura.";
+  if (!Number.isInteger(s.billingDay) || s.billingDay < 1 || s.billingDay > 31)
+    return "O dia de cobrança tem de estar entre 1 e 31.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s.startDate)) return "Indique a data de início.";
+  if (s.endDate && s.endDate < s.startDate) return "A data de fim não pode ser anterior ao início.";
+  if (s.paymentMethod === "credit_card") {
+    if (!s.cardId || !data.creditCards.some((c) => c.id === s.cardId))
+      return "Escolha o cartão de crédito.";
+  } else if (!s.accountId || !data.accounts.some((a) => a.id === s.accountId && !a.archived)) {
+    return "Escolha a conta de pagamento.";
+  }
+  if (s.manualRate !== undefined && !(s.manualRate > 0)) return "A taxa manual tem de ser maior que zero.";
+  return null;
+}
+
+type GoalInput = Omit<Goal, "id" | "createdAt" | "status">;
+
+function checkGoal(g: GoalInput, data: FinanceData): string | null {
+  if (!g.name.trim()) return "Indique o nome da meta.";
+  if (!(g.targetAmount > 0)) return "O objetivo tem de ser maior que zero.";
+  if (!/^[A-Z]{3}$/.test(g.currency)) return "Escolha a moeda da meta.";
+  if (![1, 2, 3].includes(g.priority)) return "Escolha a prioridade.";
+  if (g.accountId && !data.accounts.some((a) => a.id === g.accountId))
+    return "A conta associada não existe.";
+  return null;
+}
+
 export interface LoanInput {
   personId: string;
   description: string;
