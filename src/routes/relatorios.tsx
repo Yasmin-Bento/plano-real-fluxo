@@ -189,6 +189,12 @@ function MovementsReport() {
           Empréstimos ({formatEUR(totals.loansOut)}), devoluções ({formatEUR(totals.repaymentsIn)}) e
           transferências internas ({formatEUR(totals.transfers)}) não contam como entradas nem saídas.
         </p>
+        {withCards && cardTotals.count > 0 ? (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Stat label="Compras no cartão (consumo)" value={cardTotals.spending} tone="negative" />
+            <Stat label="Pagamentos de faturas (liquidação)" value={cardTotals.paid} tone="neutral" />
+          </div>
+        ) : null}
       </Panel>
       <Panel title="Despesas por categoria">
         {byCat.length === 0 ? (
