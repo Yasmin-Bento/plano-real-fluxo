@@ -13,6 +13,7 @@ import {
   fieldClass,
 } from "@/components/finance/ui";
 import { SecurityPanel } from "@/components/finance/security";
+import { CurrencySelect } from "@/components/finance/cards";
 
 export const Route = createFileRoute("/configuracoes")({
   head: () => ({
@@ -42,6 +43,7 @@ function Configuracoes() {
     addCategory,
     updateCategory,
     removeCategory,
+    setMainCurrency,
   } = useFinance();
 
   const [type, setType] = useState<AccountType>("bank");
@@ -271,6 +273,26 @@ function Configuracoes() {
             </li>
           ))}
         </ul>
+      </Panel>
+
+      <Panel
+        title="Moeda principal"
+        description="Preferência da aplicação. Mudar a moeda não converte nem reescreve valores já registados."
+      >
+        <CurrencySelect
+          value={data.settings?.mainCurrency ?? "EUR"}
+          onChange={(code) => {
+            setMainCurrency(code);
+            toast.success(`Moeda principal: ${code}.`);
+          }}
+        />
+        {(data.settings?.mainCurrency ?? "EUR") !== "EUR" ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Os seus registos existentes estão em EUR e continuam em EUR. A conversão automática entre
+            moedas ainda não está disponível, por isso os totais consolidados continuam a ser
+            apresentados em EUR. Novos cartões usam esta moeda por omissão.
+          </p>
+        ) : null}
       </Panel>
 
       <SecurityPanel />
