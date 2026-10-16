@@ -117,12 +117,122 @@ export interface FinanceData {
   creditCards: CreditCard[];
   cardPurchases: CardPurchase[];
   cardPayments: CardPayment[];
+  /** Fase 3b (aditivo): assinaturas, metas e jarros virtuais. */
+  subscriptions: Subscription[];
+  subscriptionPayments: SubscriptionPayment[];
+  goals: Goal[];
+  jarMovements: JarMovement[];
   settings: AppSettings;
+}
+
+/** Taxa de câmbio guardada em cache: 1 unidade de `from` = rate unidades de `to`. */
+export interface CachedRate {
+  rate: number;
+  /** Ex.: "referência (open.er-api.com)" ou "manual". */
+  source: string;
+  updatedAt: string;
 }
 
 export interface AppSettings {
   /** ISO 4217. Preferência ao nível da app; no futuro passa a ser por espaço financeiro. */
   mainCurrency?: string | undefined;
+  /** Cache de taxas de referência, chave `${FROM}_${TO}`. Nunca reescreve registos. */
+  rates?: Record<string, CachedRate> | undefined;
+}
+
+/* ------------------------------------------------------ assinaturas ------- */
+
+export type SubscriptionFrequency = "monthly" | "quarterly" | "yearly";
+export type SubscriptionPaymentMethod = "debit" | "direct_debit" | "credit_card";
+export type SubscriptionStatus = "active" | "paused" | "canceled";
+/** Quem suportou economicamente o custo de uma ocorrência. */
+export type CostResponsibility = "self" | "other" | "reimbursable";
+
+export interface Subscription {
+  id: string;
+  name: string;
+  description?: string | undefined;
+  /** Valor na moeda original. */
+  amount: number;
+  /** ISO 4217. */
+  currency: string;
+  frequency: SubscriptionFrequency;
+  /** Dia de cobrança (1–31; ajustado ao último dia em meses curtos). */
+  billingDay: number;
+  startDate: string;
+  endDate?: string | undefined;
+  categoryId?: string | undefined;
+  paymentMethod: SubscriptionPaymentMethod;
+  /** Obrigatório para debit / direct_debit. */
+  accountId?: string | undefined;
+  /** Obrigatório para credit_card. */
+  cardId?: string | undefined;
+  /** Instituição preferida para a taxa (ex.: "Wise"); informativo. */
+  rateProvider?: string | undefined;
+  /** Taxa manual: 1 unidade da moeda da assinatura = manualRate da moeda principal. */
+  manualRate?: number | undefined;
+  status: SubscriptionStatus;
+  notes?: string | undefined;
+  createdAt: string;
+}
+
+/** Confirmação de uma ocorrência de assinatura. Ocorrências futuras são previsões. */
+export interface SubscriptionPayment {
+  id: string;
+  subscriptionId: string;
+  /** Data de cobrança prevista (chave estável da ocorrência, evita duplicados). */
+  occurrenceDate: string;
+  /** Data real do pagamento. */
+  date: string;
+  /** Valor real na moeda original. */
+  amount: number;
+  currency: string;
+  /** Valor real na moeda principal (quando diferente). */
+  amountMain?: number | undefined;
+  responsibility: CostResponsibility;
+  /** Movimento de despesa criado (débito / débito direto). */
+  movementId?: string | undefined;
+  /** Compra no cartão criada (credit_card). */
+  cardPurchaseId?: string | undefined;
+  /** A receber criado quando responsibility === "reimbursable". */
+  receivableId?: string | undefined;
+  notes?: string | undefined;
+  createdAt: string;
+}
+
+/* ---------------------------------------------------------- metas --------- */
+
+export type GoalStatus = "active" | "paused" | "completed";
+
+export interface Goal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  /** ISO 4217. */
+  currency: string;
+  deadline?: string | undefined;
+  /** 1 = alta, 2 = média, 3 = baixa. */
+  priority: number;
+  /** Conta/instituição associada ao jarro virtual (ex.: Wise). */
+  accountId?: string | undefined;
+  status: GoalStatus;
+  notes?: string | undefined;
+  createdAt: string;
+}
+
+/**
+ * Movimento de jarro virtual: NÃO altera saldos de contas.
+ * O dinheiro continua na conta; o jarro apenas o marca como reservado.
+ */
+export interface JarMovement {
+  id: string;
+  goalId: string;
+  direction: "deposit" | "withdraw";
+  date: string;
+  amount: number;
+  accountId: string;
+  notes?: string | undefined;
+  createdAt: string;
 }
 
 export interface CreditCard {
