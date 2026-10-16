@@ -322,3 +322,39 @@ export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   loan: "Empréstimo concedido",
   repayment: "Devolução de empréstimo",
 };
+
+export const SUBSCRIPTION_FREQUENCY_LABELS: Record<SubscriptionFrequency, string> = {
+  monthly: "Mensal",
+  quarterly: "Trimestral",
+  yearly: "Anual",
+};
+
+export const SUBSCRIPTION_METHOD_LABELS: Record<SubscriptionPaymentMethod, string> = {
+  debit: "Cartão de débito",
+  direct_debit: "Débito direto",
+  credit_card: "Cartão de crédito",
+};
+
+export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
+  active: "Ativa",
+  paused: "Em pausa",
+  canceled: "Cancelada",
+};
+
+export const COST_RESPONSIBILITY_LABELS: Record<CostResponsibility, string> = {
+  self: "Eu",
+  other: "Outra pessoa",
+  reimbursable: "Eu, mas vou receber reembolso",
+};
+
+export const GOAL_STATUS_LABELS: Record<GoalStatus, string> = {
+  active: "Ativa",
+  paused: "Em pausa",
+  completed: "Concluída",
+};
+
+export const GOAL_PRIORITY_LABELS: Record<number, string> = {
+  1: "Alta",
+  2: "Média",
+  3: "Baixa",
+};
