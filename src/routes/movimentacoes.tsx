@@ -4,9 +4,12 @@ import { toast } from "sonner";
 import {
   accountsWithBalances,
   cardActivityTotals,
+  cardView,
   filterCardActivity,
   filterMovements,
+  installmentSchedule,
   movementTotals,
+  statementDates,
 } from "@/finance/engine";
 import { EditMovementDialog, ConfirmDelete } from "@/components/finance/dialogs";
 import { MovementFilterBar, useMovementFilter } from "@/components/finance/movement-filters";
@@ -15,6 +18,8 @@ import type { Movement } from "@/finance/types";
 import {
   formatDate,
   formatEUR,
+  formatMoney,
+  formatMonth,
   parseAmount,
   todayISO,
 } from "@/finance/format";
