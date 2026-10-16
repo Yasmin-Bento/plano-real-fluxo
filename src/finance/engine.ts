@@ -1433,6 +1433,9 @@ export function upcomingPayments(
   data: FinanceData,
   today: string,
   horizon: string,
+  /** Início da geração de ocorrências de assinaturas (por omissão: hoje).
+   *  O Dashboard passa um mês anterior para mostrar cobranças em atraso. */
+  subsFrom: string = today,
 ): UpcomingPayment[] {
   const out: UpcomingPayment[] = [];
 
@@ -1476,9 +1479,6 @@ export function upcomingPayments(
 
   // 3. Assinaturas ainda não confirmadas (as confirmadas já são despesa ou
   //    compra no cartão — e, no cartão, já estão dentro da fatura acima).
-  // Inclui ocorrências em atraso (mês anterior em diante) — uma cobrança por
-  // confirmar não desaparece só porque a data de vencimento já passou.
-  const subsFrom = monthFirstDay(addMonths(monthOf(today), -1));
   for (const occ of subscriptionOccurrences(data, subsFrom, horizon)) {
     const sub = occ.subscription;
     const viaCard = sub.paymentMethod === "credit_card";
