@@ -9,7 +9,7 @@
  *   nunca apenas registos filtrados.
  * - Nenhuma fórmula financeira é recriada aqui: os cálculos vêm do engine.
  */
-import { accountBalance, cardStatements, installmentSchedule, jarBalance, receivableViews } from "./engine";
+import { accountBalance, accountsWithBalances, cardStatements, carryoverSeries, installmentSchedule, jarBalance, moneyNow, receivableViews } from "./engine";
 import { round2, todayISO } from "./format";
 import type { FinanceData } from "./types";
 import { emptyData } from "./types";
