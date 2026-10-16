@@ -252,6 +252,19 @@ function Movimentacoes() {
               />
             </Field>
 
+            {type === "expense" && activeCards.length > 0 ? (
+              <Field label="Método de pagamento">
+                <select
+                  className={fieldClass}
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value as "account" | "card")}
+                >
+                  <option value="account">Conta / Dinheiro</option>
+                  <option value="card">Cartão de crédito</option>
+                </select>
+              </Field>
+            ) : null}
+
             {type === "transfer" ? (
               <>
                 <Field label="De">
