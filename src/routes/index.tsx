@@ -15,7 +15,6 @@ import {
   monthFlow,
   moneyNow,
   receivablesOverview,
-  planSummary,
   totalCardDebt,
   upcomingPayments,
   type UpcomingPayment,
@@ -452,7 +451,6 @@ function ForecastCard({ month }: { month: string }) {
   const max = Math.max(current + v.futureIn, v.projectedEnd, 1);
   const pctOf = (n: number) => `${Math.max(0, Math.min(100, (n / max) * 100))}%`;
   const keep = Math.max(0, Math.min(current, v.projectedEnd));
-  const lost = Math.max(0, Math.min(current, v.futureOut) - Math.max(0, v.futureIn - 0) * 0);
 
   return (
     <section className={cardBox}>
@@ -481,9 +479,9 @@ function ForecastCard({ month }: { month: string }) {
       </p>
       <Money value={v.projectedEnd} className="text-2xl font-semibold" />
 
-      <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+      <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label="Efeito dos compromissos futuros no saldo atual">
         <div style={{ width: pctOf(keep), background: "var(--chart-1)" }} />
-        <div style={{ width: pctOf(Math.min(lost, current - keep)), background: "var(--chart-2)" }} />
+        <div style={{ width: pctOf(Math.max(0, current - keep)), background: "var(--chart-2)" }} />
         <div style={{ width: pctOf(Math.max(0, v.projectedEnd - current)), background: "var(--chart-1)", opacity: 0.4 }} />
       </div>
 
