@@ -275,6 +275,16 @@ function Movimentacoes() {
 
       <Panel title="Filtros">
         <MovementFilterBar state={fState} setState={setFState} reset={reset} />
+        {hasCards ? (
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showCards}
+              onChange={(e) => setShowCards(e.target.checked)}
+            />
+            Incluir atividade de cartões de crédito (compras e pagamentos de faturas)
+          </label>
+        ) : null}
       </Panel>
 
       <Panel title="Resultado dos filtros">
@@ -292,6 +302,12 @@ function Movimentacoes() {
             Não contam como entradas/saídas: empréstimos concedidos {formatEUR(totals.loansOut)} ·
             devoluções recebidas {formatEUR(totals.repaymentsIn)} · transferências internas{" "}
             {formatEUR(totals.transfers)}.
+          </p>
+        ) : null}
+        {showCards && cardTotals.count > 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Cartões de crédito: compras (consumo na data da compra) {formatEUR(cardTotals.spending)} ·
+            pagamentos de faturas (liquidação de dívida, não é novo consumo) {formatEUR(cardTotals.paid)}.
           </p>
         ) : null}
       </Panel>
