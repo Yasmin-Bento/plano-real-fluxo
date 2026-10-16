@@ -4,9 +4,12 @@ import { toast } from "sonner";
 import {
   accountsWithBalances,
   cardActivityTotals,
+  cardView,
   filterCardActivity,
   filterMovements,
+  installmentSchedule,
   movementTotals,
+  statementDates,
 } from "@/finance/engine";
 import { EditMovementDialog, ConfirmDelete } from "@/components/finance/dialogs";
 import { MovementFilterBar, useMovementFilter } from "@/components/finance/movement-filters";
@@ -15,6 +18,8 @@ import type { Movement } from "@/finance/types";
 import {
   formatDate,
   formatEUR,
+  formatMoney,
+  formatMonth,
   parseAmount,
   todayISO,
 } from "@/finance/format";
@@ -67,7 +72,7 @@ interface MovSearch {
 }
 
 function Movimentacoes() {
-  const { data, ready, addMovement, removeMovement } = useFinance();
+  const { data, ready, today, addMovement, removeMovement, saveCardPurchase } = useFinance();
   const search = Route.useSearch();
   const { state: fState, setState: setFState, filter, reset } = useMovementFilter({
     ...(search.from || search.to
@@ -88,6 +93,9 @@ function Movimentacoes() {
   const [fromAccountId, setFromAccountId] = useState("");
   const [toAccountId, setToAccountId] = useState("");
   const [notes, setNotes] = useState("");
+  const [payMethod, setPayMethod] = useState<"account" | "card">("account");
+  const [cardId, setCardId] = useState("");
+  const [installments, setInstallments] = useState("1");
   const [showCards, setShowCards] = useState(search.cards === true);
 
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
@@ -115,10 +123,53 @@ function Movimentacoes() {
   const accountName = (id?: string) =>
     data.accounts.find((a) => a.id === id)?.name ?? "—";
 
+  const activeCards = (data.creditCards ?? []).filter((c) => c.active);
+  const selectedCard = activeCards.find((c) => c.id === cardId);
+  const isCardExpense = type === "expense" && payMethod === "card";
+  const cardValue = parseAmount(amount);
+  const cardN = Math.max(1, Math.floor(Number(installments) || 1));
+  const cardSchedule =
+    isCardExpense && selectedCard && cardValue > 0 && date
+      ? installmentSchedule(selectedCard, { id: "x", amount: cardValue, date, installments: cardN })
+      : [];
+  const cardAvailable = selectedCard ? cardView(data, selectedCard, today).available : 0;
+
   const submit = () => {
     const value = parseAmount(amount);
     if (value <= 0) {
       toast.error("Indique um valor maior que zero.");
+      return;
+    }
+    if (isCardExpense) {
+      if (!selectedCard) {
+        toast.error("Escolha o cartão de crédito.");
+        return;
+      }
+      if (value > cardAvailable + 0.005) {
+        toast.error(
+          `Esta compra excede o crédito disponível (${formatMoney(cardAvailable, selectedCard.currency)}). Registe-a na página do cartão se foi mesmo aprovada pelo banco.`,
+        );
+        return;
+      }
+      const res = saveCardPurchase({
+        cardId: selectedCard.id,
+        description: description.trim() || "Compra no cartão",
+        amount: value,
+        currency: selectedCard.currency,
+        date,
+        categoryId: categoryId || undefined,
+        installments: cardN,
+        notes: notes.trim() || undefined,
+      }, {});
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      setDescription("");
+      setAmount("");
+      setNotes("");
+      setInstallments("1");
+      toast.success("Compra registada no cartão. Não sai dinheiro da conta até pagar a fatura.");
       return;
     }
     if (type === "transfer") {
@@ -201,6 +252,19 @@ function Movimentacoes() {
               />
             </Field>
 
+            {type === "expense" && activeCards.length > 0 ? (
+              <Field label="Método de pagamento">
+                <select
+                  className={fieldClass}
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value as "account" | "card")}
+                >
+                  <option value="account">Conta / Dinheiro</option>
+                  <option value="card">Cartão de crédito</option>
+                </select>
+              </Field>
+            ) : null}
+
             {type === "transfer" ? (
               <>
                 <Field label="De">
@@ -230,6 +294,31 @@ function Movimentacoes() {
                       </option>
                     ))}
                   </select>
+                </Field>
+              </>
+            ) : isCardExpense ? (
+              <>
+                <Field label="Cartão de crédito">
+                  <select
+                    className={fieldClass}
+                    value={cardId}
+                    onChange={(e) => setCardId(e.target.value)}
+                  >
+                    <option value="">Escolher…</option>
+                    {activeCards.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} · disponível {formatMoney(cardView(data, c, today).available, c.currency)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Prestações">
+                  <input
+                    className={fieldClass}
+                    inputMode="numeric"
+                    value={installments}
+                    onChange={(e) => setInstallments(e.target.value)}
+                  />
                 </Field>
               </>
             ) : (
@@ -280,6 +369,36 @@ function Movimentacoes() {
               Transferências internas não são receita nem despesa e não alteram o total de
               dinheiro que tem.
             </p>
+          ) : null}
+          {isCardExpense ? (
+            <div className="mt-3 space-y-2">
+              <p className="text-xs text-muted-foreground">
+                A compra conta como consumo na data da compra e aumenta a dívida do cartão; não
+                sai dinheiro da conta até pagar a fatura.
+              </p>
+              {selectedCard && cardSchedule.length > 0 ? (
+                <div className="rounded-lg bg-muted/50 p-3 text-xs">
+                  <p className="mb-1 font-medium">Distribuição pelas faturas</p>
+                  <ul className="space-y-0.5">
+                    {cardSchedule.slice(0, 12).map((s) => (
+                      <li key={s.index} className="flex justify-between">
+                        <span>
+                          {s.count > 1 ? `${s.index}/${s.count} · ` : ""}Fatura{" "}
+                          {formatMonth(s.statementMonth)} (vence{" "}
+                          {formatDate(statementDates(selectedCard, s.statementMonth).dueDate)})
+                        </span>
+                        <span className="tabular-nums">
+                          {formatMoney(s.amount, selectedCard.currency)}
+                        </span>
+                      </li>
+                    ))}
+                    {cardSchedule.length > 12 ? (
+                      <li>… mais {cardSchedule.length - 12} prestações</li>
+                    ) : null}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
           ) : null}
           {type === "loan" || type === "repayment" ? (
             <p className="mt-3 text-xs text-muted-foreground">
