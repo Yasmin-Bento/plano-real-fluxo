@@ -9,10 +9,11 @@ import {
   freeToSpendBreakdown,
   goalViews,
   isLiquid,
-  monthCarryover,
+  monthCashView,
   monthFirstDay,
   monthFlow,
   moneyNow,
+  receivablesOverview,
   planSummary,
   totalCardDebt,
   upcomingPayments,
@@ -100,6 +101,7 @@ function Dashboard() {
         <ForecastCard month={month} />
         <GoalsCard />
         <RealBalanceCard month={month} />
+        <ReceivablesCard />
       </div>
 
       <SpendingCard />
@@ -553,76 +555,164 @@ function GoalsCard() {
 /* ---------------------------------------------------- Balanço real ----- */
 
 function RealBalanceCard({ month }: { month: string }) {
-  const { data } = useFinance();
-  const c = monthCarryover(data, month);
+  const { data, today } = useFinance();
+  const v = monthCashView(data, month, today);
   const flow = monthFlow(data, month);
-  const plan = planSummary(data, month, currentMonthKey());
   const isFutureOrCurrent = month >= currentMonthKey();
-  const projectedEnd = isFutureOrCurrent ? plan.expectedEndingPosition : c.closing;
-  const max = Math.max(flow.income, flow.expenses, 1);
+  const den = v.available;
+  const pct = (n: number) => (den > 0.005 ? Math.round((n / den) * 100) : 0);
+  const used = Math.max(0, v.cashOut);
+  const left = v.remaining;
+
+  const row = (label: string, value: number, strong?: boolean) => (
+    <div
+      className={cn(
+        "flex items-baseline justify-between text-sm",
+        strong && "border-t border-border pt-2 font-semibold",
+      )}
+    >
+      <span className={strong ? "" : "text-muted-foreground"}>{label}</span>
+      <span className="font-display tabular-nums">{formatEUR(value)}</span>
+    </div>
+  );
 
   return (
     <section className={cardBox}>
       <CardTitle hint={formatMonth(month)}>Balanço real</CardTitle>
-      <div className="space-y-3">
-        <div className="flex items-baseline justify-between text-sm">
-          <span className="text-muted-foreground">Saldo trazido do mês anterior</span>
-          <span className="font-display tabular-nums">{formatEUR(c.carriedIn)}</span>
+
+      <div className="rounded-xl bg-muted/60 px-3 py-2">
+        <p className="text-xs text-muted-foreground">Saldo restante</p>
+        <Money value={left} className="text-2xl font-semibold" />
+      </div>
+
+      <div className="mt-4 space-y-1.5">
+        {row("Saldo trazido do mês anterior", v.carriedIn)}
+        {row("Receitas reais do mês", v.income)}
+        {v.repaymentsIn > 0.005 ? row("Devoluções recebidas", v.repaymentsIn) : null}
+        {row("Total disponível no mês", v.available, true)}
+        {row("Saídas reais do mês", v.cashOut)}
+        <div className="pl-3 text-xs text-muted-foreground">
+          Despesas {formatEUR(v.expenses)}
+          {v.loansOut > 0.005 ? ` · Empréstimos concedidos ${formatEUR(v.loansOut)}` : ""}
+          {v.cardPaid > 0.005 ? ` · Faturas pagas ${formatEUR(v.cardPaid)} (liquidação de dívida)` : ""}
+        </div>
+        {row("Saldo restante", v.remaining, true)}
+      </div>
+
+      <div className="mt-4 space-y-2">
+        <div>
+          <div className="mb-1 flex justify-between text-xs">
+            <span>Já saiu: {formatEUR(used)}</span>
+            <span className="tabular-nums">{pct(used)}% usado</span>
+          </div>
+          <Bar value={used} max={den} color="var(--chart-2)" />
         </div>
         <div>
-          <div className="mb-1 flex justify-between text-sm">
-            <span>Receitas reais</span>
-            <span className="tabular-nums">{formatEUR(flow.income)}</span>
+          <div className="mb-1 flex justify-between text-xs">
+            <span>Resta: {formatEUR(left)}</span>
+            <span className="tabular-nums">{pct(Math.max(0, left))}% restante</span>
           </div>
-          <Bar value={flow.income} max={max} color="var(--chart-1)" />
+          <Bar value={Math.max(0, left)} max={den} color="var(--chart-1)" />
         </div>
-        <div>
-          <div className="mb-1 flex justify-between text-sm">
-            <span>Despesas reais</span>
-            <span className="tabular-nums">{formatEUR(flow.expenses)}</span>
-          </div>
-          <Bar value={flow.expenses} max={max} color="var(--chart-2)" />
-        </div>
-        {flow.cardSpending > 0.005 ? (
-          <p className="text-xs text-muted-foreground">
-            + {formatEUR(flow.cardSpending)} em compras no cartão (consumo; ainda não saiu da conta)
-          </p>
-        ) : null}
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="rounded-xl bg-muted/60 px-3 py-2">
-          <p className="text-xs text-muted-foreground">Resultado do mês</p>
-          <Money value={flow.balance} signed className="text-lg font-semibold" />
-          <p className="text-[11px] text-muted-foreground">receitas − despesas</p>
-        </div>
-        <div className="rounded-xl bg-muted/60 px-3 py-2">
           <p className="text-xs text-muted-foreground">
             {isFutureOrCurrent ? "Saldo previsto no fim do mês" : "Saldo no fim do mês"}
           </p>
-          <Money value={projectedEnd} tone="neutral" className="text-lg font-semibold" />
+          <Money value={v.projectedEnd} tone="neutral" className="text-lg font-semibold" />
           <p className="text-[11px] text-muted-foreground">
-            {isFutureOrCurrent ? "inclui o saldo trazido e o plano" : "valor real"}
+            {isFutureOrCurrent
+              ? `atual + esperado ${formatEUR(v.futureIn)} − previsto ${formatEUR(v.futureOut)}`
+              : "valor real"}
           </p>
         </div>
+        <div className="rounded-xl bg-muted/60 px-3 py-2">
+          <p className="text-xs text-muted-foreground">Resultado operacional</p>
+          <Money value={v.operatingResult} signed className="text-base font-semibold" />
+          <p className="text-[11px] text-muted-foreground">receitas − despesas</p>
+        </div>
       </div>
-      {flow.balance < -0.005 && projectedEnd > 0.005 ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Um resultado negativo não significa falta de dinheiro: está a usar o saldo trazido do mês
-          anterior.
+
+      {Math.abs(v.difference) > 0.005 ? (
+        <p className="mt-3 text-xs text-[var(--color-loss)]">
+          Diferença de {formatEUR(v.difference, { signed: true })} face ao saldo das contas (
+          {formatEUR(v.accountsTotal)}). Pode resultar de transferências de/para saldos restritos
+          ou contas arquivadas. Nenhum saldo foi alterado.
         </p>
-      ) : null}
-      {flow.cardPaid > 0.005 || Math.abs(flow.loansNet) > 0.005 ? (
+      ) : (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Confere com o saldo das contas acessíveis ({formatEUR(v.accountsTotal)}). Transferências
+          internas não contam; jarros são parte deste saldo, não dinheiro extra.
+        </p>
+      )}
+      {flow.cardSpending > 0.005 ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          Não incluídos no resultado: faturas pagas {formatEUR(flow.cardPaid)} (liquidação de dívida)
-          {Math.abs(flow.loansNet) > 0.005 ? `, empréstimos/devoluções ${formatEUR(flow.loansNet)}` : ""}.
-          Transferências internas também não contam.
+          {formatEUR(flow.cardSpending)} em compras no cartão este mês (consumo; ainda não saiu da
+          conta).
         </p>
       ) : null}
       {totalCardDebt(data) > 0.005 ? (
         <p className="mt-2 text-xs text-muted-foreground">
           Dívida de cartões em aberto: {formatEUR(totalCardDebt(data))}
         </p>
+      ) : null}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------- A Receber ----- */
+
+function ReceivablesCard() {
+  const { data, today } = useFinance();
+  const r = receivablesOverview(data, today);
+  return (
+    <section className={cardBox}>
+      <div className="mb-3 flex items-start justify-between gap-2">
+        <Link
+          to="/a-receber"
+          className="group inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground"
+        >
+          A Receber
+          <ArrowRight className="h-3 w-3 opacity-60 transition-opacity group-hover:opacity-100" />
+        </Link>
+      </div>
+      <Link to="/a-receber" className="block rounded-xl bg-muted/60 px-3 py-2 hover:bg-muted">
+        <p className="text-xs text-muted-foreground">Total em aberto</p>
+        <Money value={r.outstanding} tone="neutral" className="text-2xl font-semibold" />
+        <p className="text-[11px] text-muted-foreground">
+          {r.pendingCount} {r.pendingCount === 1 ? "empréstimo pendente" : "empréstimos pendentes"}
+        </p>
+      </Link>
+      <div className="mt-4 space-y-1.5 text-sm">
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Dinheiro agora</span>
+          <span className="font-display tabular-nums">{formatEUR(r.cashNow)}</span>
+        </div>
+        <div className="flex justify-between border-t border-border pt-2 font-semibold">
+          <span>Se recebesse tudo hoje</span>
+          <span className="font-display tabular-nums">{formatEUR(r.ifAllReceived)}</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          Hipotético: o valor a receber só entra no seu dinheiro quando a devolução é registada.
+        </p>
+      </div>
+      {r.topPeople.length > 0 ? (
+        <ul className="mt-4 divide-y divide-border">
+          {r.topPeople.map((p) => (
+            <li key={p.id}>
+              <Link
+                to="/a-receber/$personId"
+                params={{ personId: p.id }}
+                className="flex justify-between py-2 text-sm hover:text-primary"
+              >
+                <span className="truncate">{p.name}</span>
+                <span className="font-display tabular-nums">{formatEUR(p.outstanding)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       ) : null}
     </section>
   );
