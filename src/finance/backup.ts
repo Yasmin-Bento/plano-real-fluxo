@@ -9,7 +9,7 @@
  *   nunca apenas registos filtrados.
  * - Nenhuma fórmula financeira é recriada aqui: os cálculos vêm do engine.
  */
-import { accountBalance, cardStatements, installmentSchedule, receivableViews } from "./engine";
+import { accountBalance, cardStatements, installmentSchedule, jarBalance, receivableViews } from "./engine";
 import { round2, todayISO } from "./format";
 import type { FinanceData } from "./types";
 import { emptyData } from "./types";
@@ -471,6 +471,10 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       creditCards: (data.creditCards ?? []).length,
       cardPurchases: (data.cardPurchases ?? []).length,
       cardPayments: (data.cardPayments ?? []).length,
+      subscriptions: (data.subscriptions ?? []).length,
+      subscriptionPayments: (data.subscriptionPayments ?? []).length,
+      goals: (data.goals ?? []).length,
+      jarMovements: (data.jarMovements ?? []).length,
     },
   };
 }
@@ -492,6 +496,10 @@ export function storageInfo(data: FinanceData): { bytes: number; records: number
     (data.creditCards ?? []).length +
     (data.cardPurchases ?? []).length +
     (data.cardPayments ?? []).length +
+    (data.subscriptions ?? []).length +
+    (data.subscriptionPayments ?? []).length +
+    (data.goals ?? []).length +
+    (data.jarMovements ?? []).length +
     Object.values(data.plans).reduce((s, p) => s + p.incomes.length + p.expenses.length, 0);
   return { bytes, records };
 }
