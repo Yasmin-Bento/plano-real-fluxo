@@ -2,14 +2,15 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
+  addMonths,
   convertToMain,
   mainCurrency,
   subscriptionAnnualEquivalent,
+  subscriptionMonthCharges,
   subscriptionMonthlyEquivalent,
-  subscriptionOccurrences,
 } from "@/finance/engine";
 import { currencyOptions } from "@/finance/currencies";
-import { formatDate, formatEUR, formatMoney, parseAmount, round2, todayISO } from "@/finance/format";
+import { formatDate, formatEUR, formatMoney, formatMonth, parseAmount, round2, todayISO } from "@/finance/format";
 import { useFinance } from "@/finance/store";
 import {
   COST_RESPONSIBILITY_LABELS,
@@ -82,14 +83,15 @@ function Assinaturas() {
   const [editing, setEditing] = useState<Subscription | null>(null);
   const [confirming, setConfirming] = useState<{ sub: Subscription; date: string } | null>(null);
   const [deleting, setDeleting] = useState<Subscription | null>(null);
+  const [month, setMonth] = useState<string | null>(null);
 
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
 
   const main = mainCurrency(data);
   const subs = [...(data.subscriptions ?? [])].sort((a, b) => a.name.localeCompare(b.name, "pt-PT"));
   const active = subs.filter((s) => s.status === "active");
-  const in60 = addDaysISO(today, 60);
-  const upcoming = subscriptionOccurrences(data, today, in60);
+  const viewMonth = month ?? today.slice(0, 7);
+  const charges = subscriptionMonthCharges(data, viewMonth, today);
   const payments = [...(data.subscriptionPayments ?? [])].sort((a, b) => b.date.localeCompare(a.date));
   const subName = (id: string) => subs.find((s) => s.id === id)?.name ?? "Assinatura";
 
@@ -138,42 +140,67 @@ function Assinaturas() {
       ) : null}
 
       <Panel
-        title="Próximas cobranças"
-        description="Previsões para os próximos 60 dias. Confirme cada pagamento quando acontecer — só aí é que o dinheiro sai."
+        title="Cobranças do mês"
+        description="Cobranças previstas e pagas neste mês. Confirme cada pagamento quando acontecer — só aí é que o dinheiro sai."
+        action={
+          <div className="flex items-center gap-2 text-sm">
+            <button type="button" className={`${ghostBtn} h-8 px-2 text-xs`} aria-label="Mês anterior" onClick={() => setMonth(addMonths(viewMonth, -1))}>
+              ‹
+            </button>
+            <span className="min-w-[8rem] text-center font-medium">{formatMonth(viewMonth)}</span>
+            <button type="button" className={`${ghostBtn} h-8 px-2 text-xs`} aria-label="Mês seguinte" onClick={() => setMonth(addMonths(viewMonth, 1))}>
+              ›
+            </button>
+          </div>
+        }
       >
-        {upcoming.length === 0 ? (
-          <EmptyState>Sem cobranças previstas nos próximos 60 dias.</EmptyState>
+        {charges.length === 0 ? (
+          <EmptyState>Sem cobranças neste mês.</EmptyState>
         ) : (
           <ul className="divide-y divide-border/60">
-            {upcoming.map((o) => (
+            {charges.map((o) => (
               <li key={o.key} className="flex flex-wrap items-center gap-3 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{o.subscription.name}</p>
+                  <p className="text-sm font-medium">
+                    {o.subscription?.name ?? "Assinatura"}{" "}
+                    <span
+                      className={`ml-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                        o.status === "paga"
+                          ? "border-primary/40 text-primary"
+                          : o.status === "vencida"
+                            ? "border-destructive/40 text-destructive"
+                            : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      {o.status === "paga" ? "Paga" : o.status === "vencida" ? "Vencida" : "Pendente"}
+                    </span>
+                  </p>
                   <p className="text-xs text-muted-foreground">
-                    Prevista para {formatDate(o.date)} ·{" "}
-                    {SUBSCRIPTION_METHOD_LABELS[o.subscription.paymentMethod]}
+                    Vence a {formatDate(o.date)}
+                    {o.payment ? ` · paga em ${formatDate(o.payment.date)}` : ""}
+                    {o.subscription ? ` · ${SUBSCRIPTION_METHOD_LABELS[o.subscription.paymentMethod]}` : ""}
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-sm font-semibold tabular-nums">
-                    {formatMoney(o.subscription.amount, o.subscription.currency)}
-                  </p>
-                  {o.estimatedMain !== null && o.subscription.currency !== main ? (
+                  <p className="text-sm font-semibold tabular-nums">{formatMoney(o.amount, o.currency)}</p>
+                  {o.estimatedMain !== null && o.currency !== main ? (
                     <p className="text-xs text-muted-foreground">
                       ≈ {formatEUR(o.estimatedMain)} ({o.estimateSource})
                     </p>
                   ) : null}
-                  {o.estimatedMain === null && o.subscription.currency !== main ? (
+                  {o.estimatedMain === null && o.currency !== main ? (
                     <p className="text-xs text-muted-foreground">Sem taxa de câmbio disponível</p>
                   ) : null}
                 </div>
-                <button
-                  type="button"
-                  className={`${ghostBtn} h-8 px-3 text-xs`}
-                  onClick={() => setConfirming({ sub: o.subscription, date: o.date })}
-                >
-                  Confirmar pagamento
-                </button>
+                {o.status !== "paga" && o.subscription ? (
+                  <button
+                    type="button"
+                    className={`${ghostBtn} h-8 px-3 text-xs`}
+                    onClick={() => setConfirming({ sub: o.subscription!, date: o.date })}
+                  >
+                    Confirmar pagamento
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -457,7 +484,7 @@ function SubscriptionForm({ initial, onDone }: { initial: Subscription | null; o
           inputMode="numeric"
         />
       </Field>
-      <Field label="Início">
+      <Field label="Início da cobrança (1.ª cobrança possível a partir desta data)">
         <input type="date" className={fieldClass} value={f.startDate} onChange={(e) => set("startDate", e.target.value)} />
       </Field>
       <Field label="Fim (opcional)">

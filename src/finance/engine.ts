@@ -16,6 +16,7 @@ import type {
   Person,
   Receivable,
   Subscription,
+  SubscriptionPayment,
 } from "./types";
 import { emptyPlan } from "./types";
 
@@ -1583,4 +1584,65 @@ export function freeToSpendBreakdown(data: FinanceData, today: string): FreeToSp
     sharePercent: base > 0 ? Math.max(0, Math.min(100, Math.round((availableNow / base) * 100))) : 0,
     shortfall: availableNow < -0.005,
   };
+}
+
+/* ------------------------------------------- cobranças do mês (assinaturas) */
+
+export type MonthChargeStatus = "pendente" | "vencida" | "paga";
+
+export interface MonthCharge {
+  key: string;
+  subscription: Subscription | undefined;
+  subscriptionId: string;
+  date: string;
+  status: MonthChargeStatus;
+  amount: number;
+  currency: string;
+  estimatedMain: number | null;
+  estimateSource: string | null;
+  payment?: SubscriptionPayment | undefined;
+}
+
+/**
+ * Cobranças de um mês civil: previsões ainda não confirmadas (pendente/vencida,
+ * conforme a data de hoje) + pagamentos já confirmados cuja ocorrência cai no mês.
+ * Nunca cria registos; a chave estável evita duplicados.
+ */
+export function subscriptionMonthCharges(
+  data: FinanceData,
+  month: string,
+  today: string,
+): MonthCharge[] {
+  const from = `${month}-01`;
+  const to = `${month}-31`;
+  const out: MonthCharge[] = [];
+  for (const o of subscriptionOccurrences(data, from, to)) {
+    out.push({
+      key: o.key,
+      subscription: o.subscription,
+      subscriptionId: o.subscription.id,
+      date: o.date,
+      status: o.date < today ? "vencida" : "pendente",
+      amount: o.subscription.amount,
+      currency: o.subscription.currency,
+      estimatedMain: o.estimatedMain,
+      estimateSource: o.estimateSource,
+    });
+  }
+  for (const p of data.subscriptionPayments ?? []) {
+    if (monthOf(p.occurrenceDate) !== month) continue;
+    out.push({
+      key: `${p.subscriptionId}:${p.occurrenceDate}`,
+      subscription: (data.subscriptions ?? []).find((s) => s.id === p.subscriptionId),
+      subscriptionId: p.subscriptionId,
+      date: p.occurrenceDate,
+      status: "paga",
+      amount: p.amount,
+      currency: p.currency,
+      estimatedMain: p.amountMain ?? null,
+      estimateSource: p.amountMain ? "valor real" : null,
+      payment: p,
+    });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
