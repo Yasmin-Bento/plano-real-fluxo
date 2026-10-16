@@ -363,7 +363,8 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
     if (r.remaining < -0.005)
       err(`O empréstimo "${r.description}" tem um valor em dívida negativo.`);
     const hasLoanMov = data.movements.some((m) => m.type === "loan" && m.receivableId === r.id);
-    if (!hasLoanMov)
+    const fromSubscription = (data.subscriptionPayments ?? []).some((p) => p.receivableId === r.id);
+    if (!hasLoanMov && !fromSubscription)
       warn(`O empréstimo "${r.description}" não tem um movimento de saída associado.`);
   }
 
@@ -408,6 +409,53 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       if (st.paid > st.total + 0.005)
         err(`A fatura ${st.month} do cartão "${c.name}" tem pagamentos superiores ao total.`);
     }
+  }
+
+  // Assinaturas.
+  const subs = data.subscriptions ?? [];
+  const subIds = new Set(subs.map((s) => s.id));
+  dup("assinaturas", subs.map((s) => s.id));
+  dup("pagamentos de assinaturas", (data.subscriptionPayments ?? []).map((p) => p.id));
+  for (const s of subs) {
+    if (!(s.amount > 0)) err(`A assinatura "${s.name}" tem um valor inválido.`);
+    if (s.accountId && !accIds.has(s.accountId))
+      err(`A assinatura "${s.name}" refere uma conta inexistente.`);
+    if (s.cardId && !cardIds.has(s.cardId))
+      err(`A assinatura "${s.name}" refere um cartão inexistente.`);
+  }
+  const occSeen = new Set<string>();
+  for (const p of data.subscriptionPayments ?? []) {
+    if (!subIds.has(p.subscriptionId))
+      err("Um pagamento de assinatura refere uma assinatura inexistente.");
+    const occKey = `${p.subscriptionId}:${p.occurrenceDate}`;
+    if (occSeen.has(occKey))
+      err("Há pagamentos duplicados para a mesma ocorrência de uma assinatura.");
+    occSeen.add(occKey);
+    if (!(p.amount > 0)) err("Um pagamento de assinatura tem um valor inválido.");
+    if (p.movementId && !movIds.has(p.movementId))
+      err("Um pagamento de assinatura refere um movimento inexistente.");
+    if (p.cardPurchaseId && !(data.cardPurchases ?? []).some((c) => c.id === p.cardPurchaseId))
+      err("Um pagamento de assinatura refere uma compra no cartão inexistente.");
+    if (p.receivableId && !recIds.has(p.receivableId))
+      err("Um pagamento de assinatura refere um A Receber inexistente.");
+  }
+
+  // Metas e jarros virtuais.
+  const goals = data.goals ?? [];
+  const goalIds = new Set(goals.map((g) => g.id));
+  dup("metas", goals.map((g) => g.id));
+  dup("movimentos de jarro", (data.jarMovements ?? []).map((j) => j.id));
+  for (const g of goals) {
+    if (!(g.targetAmount > 0)) err(`A meta "${g.name}" tem um objetivo inválido.`);
+    if (g.accountId && !accIds.has(g.accountId))
+      err(`A meta "${g.name}" refere uma conta inexistente.`);
+    if (jarBalance(data, g.id) < -0.005)
+      err(`O jarro da meta "${g.name}" tem saldo negativo.`);
+  }
+  for (const j of data.jarMovements ?? []) {
+    if (!goalIds.has(j.goalId)) err("Um movimento de jarro refere uma meta inexistente.");
+    if (!accIds.has(j.accountId)) err("Um movimento de jarro refere uma conta inexistente.");
+    if (!(j.amount > 0)) err("Um movimento de jarro tem um valor inválido.");
   }
 
   return {
