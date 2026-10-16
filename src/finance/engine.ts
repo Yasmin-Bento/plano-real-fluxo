@@ -270,6 +270,8 @@ export interface PlanSummary {
   pendingCommitments: number;
   /** Parte dos compromissos que vem de faturas de cartão (uma por fatura). */
   cardStatementsDue: number;
+  /** Previsão de assinaturas do mês (ocorrências ainda não confirmadas), na moeda principal. */
+  subscriptionForecast: number;
   reserved: number;
   personalBudget: number;
   expectedEndingPosition: number;
@@ -313,12 +315,16 @@ export function planSummary(
     0,
   );
   const cardDueRemaining = cardDue.reduce((s, st) => s + st.remaining, 0);
+  // Assinaturas: ocorrências ainda não confirmadas do mês (as confirmadas já são
+  // movimentos reais ou compras no cartão — nunca contam duas vezes).
+  const subForecast = subscriptionForecastForMonth(data, month);
   const plannedCommitments = round2(
-    plan.expenses.reduce((s, e) => s + e.amount, 0) + cardDueTotal,
+    plan.expenses.reduce((s, e) => s + e.amount, 0) + cardDueTotal + subForecast,
   );
   const pendingCommitments = round2(
     plan.expenses.filter((e) => !e.movementId).reduce((s, e) => s + e.amount, 0) +
-      cardDueRemaining,
+      cardDueRemaining +
+      subForecast,
   );
   const openingPosition = expectedOpeningPosition(data, month, currentMonth, depth);
   const reserved = round2(plan.reserved);
@@ -336,6 +342,7 @@ export function planSummary(
     plannedCommitments,
     pendingCommitments,
     cardStatementsDue: round2(cardDueTotal),
+    subscriptionForecast: subForecast,
     reserved,
     personalBudget,
     expectedEndingPosition,
