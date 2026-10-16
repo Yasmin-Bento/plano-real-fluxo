@@ -298,7 +298,7 @@ interface FinanceContextValue {
 }
 
 // Keep one context instance across hot reloads, so Provider and consumers never get out of sync.
-const g = globalThis as unknown as { __financeCtx?: React.Context<FinanceContextValue | null> };
+const g = globalThis as unknown as { __financeCtx?: import("react").Context<FinanceContextValue | null> };
 const FinanceContext = (g.__financeCtx ??= createContext<FinanceContextValue | null>(null));
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
