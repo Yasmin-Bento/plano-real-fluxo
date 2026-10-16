@@ -113,6 +113,63 @@ export interface FinanceData {
   /** Perfis de pessoas (A Receber). Criado por migração a partir dos empréstimos. */
   people: Person[];
   plans: Record<string, MonthPlan>;
+  /** Fase 3 (aditivo): cartões de crédito. Faturas são DERIVADAS, nunca guardadas. */
+  creditCards: CreditCard[];
+  cardPurchases: CardPurchase[];
+  cardPayments: CardPayment[];
+  settings: AppSettings;
+}
+
+export interface AppSettings {
+  /** ISO 4217. Preferência ao nível da app; no futuro passa a ser por espaço financeiro. */
+  mainCurrency?: string | undefined;
+}
+
+export interface CreditCard {
+  id: string;
+  name: string;
+  institution?: string | undefined;
+  /** ISO 4217 */
+  currency: string;
+  limit: number;
+  /** Dia de fecho da fatura (1–31; ajustado ao último dia em meses curtos). */
+  closingDay: number;
+  /** Dia de vencimento (1–31; ajustado ao último dia em meses curtos). */
+  dueDay: number;
+  /** Conta bancária habitual para pagar a fatura. */
+  accountId?: string | undefined;
+  active: boolean;
+  notes?: string | undefined;
+  createdAt: string;
+}
+
+export interface CardPurchase {
+  id: string;
+  cardId: string;
+  description: string;
+  /** Valor total da compra (consumo na data da compra). */
+  amount: number;
+  /** ISO 4217 — igual à moeda do cartão nesta versão. */
+  currency: string;
+  date: string;
+  categoryId?: string | undefined;
+  /** Nº de prestações (1 = pagamento único). */
+  installments: number;
+  notes?: string | undefined;
+  createdAt: string;
+}
+
+/** Pagamento (total ou parcial) de uma fatura: liquidação de dívida, NÃO é consumo. */
+export interface CardPayment {
+  id: string;
+  cardId: string;
+  /** `${cardId}:${YYYY-MM}` (mês de fecho da fatura). */
+  statementId: string;
+  date: string;
+  accountId: string;
+  amount: number;
+  notes?: string | undefined;
+  createdAt: string;
 }
 
 export const emptyData = (): FinanceData => ({
@@ -123,6 +180,10 @@ export const emptyData = (): FinanceData => ({
   receivables: [],
   people: [],
   plans: {},
+  creditCards: [],
+  cardPurchases: [],
+  cardPayments: [],
+  settings: {},
 });
 
 export const emptyPlan = (month: string): MonthPlan => ({

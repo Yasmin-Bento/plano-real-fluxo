@@ -9,13 +9,14 @@
  *   nunca apenas registos filtrados.
  * - Nenhuma fórmula financeira é recriada aqui: os cálculos vêm do engine.
  */
-import { accountBalance, receivableViews } from "./engine";
+import { accountBalance, cardStatements, installmentSchedule, receivableViews } from "./engine";
 import { round2, todayISO } from "./format";
 import type { FinanceData } from "./types";
 import { emptyData } from "./types";
 
 export const BACKUP_FORMAT = "financas-backup";
-export const BACKUP_VERSION = 1;
+/** v2 (fase 3): inclui cartões, compras e pagamentos de faturas. Backups v1 continuam aceites. */
+export const BACKUP_VERSION = 2;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -29,6 +30,9 @@ export interface BackupFile {
     receivables: number;
     people: number;
     plans: number;
+    creditCards?: number;
+    cardPurchases?: number;
+    cardPayments?: number;
   };
   data: FinanceData;
 }
@@ -47,6 +51,9 @@ export function buildBackup(data: FinanceData): BackupFile {
       receivables: data.receivables.length,
       people: data.people.length,
       plans: Object.keys(data.plans).length,
+      creditCards: (data.creditCards ?? []).length,
+      cardPurchases: (data.cardPurchases ?? []).length,
+      cardPayments: (data.cardPayments ?? []).length,
     },
     data,
   };
@@ -159,6 +166,28 @@ export function validateBackup(raw: string): BackupValidation {
       errors.push(`O empréstimo "${r.description}" refere uma pessoa inexistente.`);
   }
 
+  // Fase 3: cartões (opcionais em backups v1).
+  for (const key of ["creditCards", "cardPurchases", "cardPayments"] as const) {
+    if (d[key] !== undefined && !Array.isArray(d[key])) errors.push(`A lista ${key} do backup é inválida.`);
+  }
+  const cards = Array.isArray(data.creditCards) ? data.creditCards : [];
+  const purchases = Array.isArray(data.cardPurchases) ? data.cardPurchases : [];
+  const payments = Array.isArray(data.cardPayments) ? data.cardPayments : [];
+  dupCheck("cartões", cards.map((c) => c.id));
+  dupCheck("compras no cartão", purchases.map((p) => p.id));
+  dupCheck("pagamentos de faturas", payments.map((p) => p.id));
+  const cardIds = new Set(cards.map((c) => c.id));
+  for (const c of cards)
+    if (c.accountId && !accIds.has(c.accountId))
+      errors.push(`O cartão "${c.name}" refere uma conta de pagamento inexistente.`);
+  for (const p of purchases)
+    if (!cardIds.has(p.cardId)) errors.push(`A compra "${p.description}" refere um cartão inexistente.`);
+  for (const p of payments) {
+    if (!cardIds.has(p.cardId)) errors.push("Um pagamento de fatura refere um cartão inexistente.");
+    if (!accIds.has(p.accountId)) errors.push("Um pagamento de fatura refere uma conta inexistente.");
+    if (!p.statementId?.startsWith(`${p.cardId}:`)) errors.push("Um pagamento de fatura tem uma fatura inválida.");
+  }
+
   if (errors.length) return { ok: false, errors, warnings };
 
   return {
@@ -174,6 +203,9 @@ export function validateBackup(raw: string): BackupValidation {
       receivables: data.receivables.length,
       people: data.people.length,
       plans: Object.keys(data.plans).length,
+      creditCards: (data.creditCards ?? []).length,
+      cardPurchases: (data.cardPurchases ?? []).length,
+      cardPayments: (data.cardPayments ?? []).length,
     },
     data,
   };
@@ -224,7 +256,7 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       err(`A conta "${a.name}" tem um saldo inicial inválido.`);
     if (a.type === "pocket" && (!a.parentId || !accIds.has(a.parentId)))
       err(`O cofrinho "${a.name}" não está ligado a uma conta bancária válida.`);
-    const b = accountBalance(a, data.movements);
+    const b = accountBalance(a, data.movements, undefined, data.cardPayments ?? []);
     if (!Number.isFinite(b)) err(`Não foi possível calcular o saldo da conta "${a.name}".`);
   }
 
@@ -286,6 +318,38 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
     if (plan.reserved < 0) warn(`O valor reservado de ${plan.month} é negativo.`);
   }
 
+  // Cartões de crédito.
+  const cards = data.creditCards ?? [];
+  const cardIds = new Set(cards.map((c) => c.id));
+  dup("cartões", cards.map((c) => c.id));
+  dup("compras no cartão", (data.cardPurchases ?? []).map((p) => p.id));
+  dup("pagamentos de faturas", (data.cardPayments ?? []).map((p) => p.id));
+  for (const p of data.cardPurchases ?? []) {
+    const card = cards.find((c) => c.id === p.cardId);
+    if (!card) {
+      err(`A compra no cartão "${p.description}" refere um cartão inexistente.`);
+      continue;
+    }
+    if (!(p.amount > 0)) err(`A compra no cartão "${p.description}" tem um valor inválido.`);
+    if (!(p.installments >= 1)) err(`A compra no cartão "${p.description}" tem prestações inválidas.`);
+    const sum = round2(installmentSchedule(card, p).reduce((s, i) => s + i.amount, 0));
+    if (Math.abs(sum - p.amount) > 0.005)
+      err(`As prestações da compra "${p.description}" não somam o valor total.`);
+    if (p.currency !== card.currency)
+      warn(`A compra "${p.description}" está numa moeda diferente da do cartão.`);
+  }
+  for (const p of data.cardPayments ?? []) {
+    if (!cardIds.has(p.cardId)) err("Um pagamento de fatura refere um cartão inexistente.");
+    if (!accIds.has(p.accountId)) err("Um pagamento de fatura refere uma conta inexistente.");
+    if (!(p.amount > 0)) err("Um pagamento de fatura tem um valor inválido.");
+  }
+  for (const c of cards) {
+    for (const st of cardStatements(data, c, today)) {
+      if (st.paid > st.total + 0.005)
+        err(`A fatura ${st.month} do cartão "${c.name}" tem pagamentos superiores ao total.`);
+    }
+  }
+
   return {
     issues,
     checkedAt: new Date().toISOString(),
@@ -296,6 +360,9 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       receivables: data.receivables.length,
       people: data.people.length,
       plans: Object.keys(data.plans).length,
+      creditCards: (data.creditCards ?? []).length,
+      cardPurchases: (data.cardPurchases ?? []).length,
+      cardPayments: (data.cardPayments ?? []).length,
     },
   };
 }
@@ -314,6 +381,9 @@ export function storageInfo(data: FinanceData): { bytes: number; records: number
     data.movements.length +
     data.receivables.length +
     data.people.length +
+    (data.creditCards ?? []).length +
+    (data.cardPurchases ?? []).length +
+    (data.cardPayments ?? []).length +
     Object.values(data.plans).reduce((s, p) => s + p.incomes.length + p.expenses.length, 0);
   return { bytes, records };
 }

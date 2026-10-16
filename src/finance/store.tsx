@@ -8,9 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { todayISO, round2 } from "./format";
-import { normalizeName } from "./engine";
+import { normalizeName, validateCardData, paidStatementsTouched } from "./engine";
 import type {
   Account,
+  CardPayment,
+  CardPurchase,
+  CreditCard,
   Category,
   FinanceData,
   MonthPlan,
@@ -101,7 +104,27 @@ function migrate(d: FinanceData): FinanceData {
     }
     return { ...r, personId: p.id };
   });
-  return { ...d, people, receivables };
+  // Fase 3: listas novas acrescentadas sem tocar nos registos existentes.
+  return {
+    ...d,
+    people,
+    receivables,
+    creditCards: Array.isArray(d.creditCards) ? d.creditCards : [],
+    cardPurchases: Array.isArray(d.cardPurchases) ? d.cardPurchases : [],
+    cardPayments: Array.isArray(d.cardPayments) ? d.cardPayments : [],
+    settings: d.settings && typeof d.settings === "object" ? d.settings : {},
+  };
+}
+
+function checkCard(c: Omit<CreditCard, "id" | "createdAt">, data: FinanceData): string | null {
+  if (!c.name.trim()) return "Indique o nome do cartão.";
+  if (!/^[A-Z]{3}$/.test(c.currency)) return "Escolha a moeda do cartão.";
+  if (!(c.limit >= 0)) return "O limite tem de ser um valor válido.";
+  const okDay = (n: number) => Number.isInteger(n) && n >= 1 && n <= 31;
+  if (!okDay(c.closingDay)) return "O dia de fecho tem de estar entre 1 e 31.";
+  if (!okDay(c.dueDay)) return "O dia de vencimento tem de estar entre 1 e 31.";
+  if (c.accountId && !data.accounts.some((a) => a.id === c.accountId)) return "A conta de pagamento não existe.";
+  return null;
 }
 
 export interface LoanInput {
@@ -180,6 +203,21 @@ interface FinanceContextValue {
    */
   importData: (d: FinanceData) => void;
   resetAll: () => void;
+  // definições
+  setMainCurrency: (code: string) => void;
+  // cartões de crédito (devolvem mensagem de erro ou null)
+  addCard: (c: Omit<CreditCard, "id" | "createdAt">) => string | null;
+  updateCard: (id: string, c: Omit<CreditCard, "id" | "createdAt">) => string | null;
+  /** Só apaga cartões sem histórico; com histórico, desativa. */
+  removeCard: (id: string) => "removed" | "deactivated";
+  /** confirmPaid = utilizador confirmou explicitamente alterar faturas já com pagamentos. */
+  saveCardPurchase: (
+    p: Omit<CardPurchase, "id" | "createdAt">,
+    opts: { id?: string | undefined; confirmPaid?: boolean | undefined },
+  ) => { error: string | null; needsConfirm?: boolean | undefined };
+  removeCardPurchase: (id: string, confirmPaid?: boolean) => { error: string | null; needsConfirm?: boolean | undefined };
+  saveCardPayment: (p: Omit<CardPayment, "id" | "createdAt">, id?: string) => string | null;
+  removeCardPayment: (id: string) => void;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
@@ -559,6 +597,121 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             /* ignora */
           }
           return migrate({ ...emptyData(), ...structuredClone(incoming) });
+        }),
+
+      setMainCurrency: (code) =>
+        mutate((d) => {
+          d.settings = { ...(d.settings ?? {}), mainCurrency: code };
+          return d;
+        }),
+
+      addCard: (c) => {
+        const err = checkCard(c, data);
+        if (err) return err;
+        mutate((d) => {
+          d.creditCards.push({ ...c, id: uid(), createdAt: new Date().toISOString() });
+          return d;
+        });
+        return null;
+      },
+      updateCard: (id, c) => {
+        const err = checkCard(c, data);
+        if (err) return err;
+        const next = structuredClone(data);
+        const idx = next.creditCards.findIndex((x) => x.id === id);
+        if (idx < 0) return "Cartão não encontrado.";
+        next.creditCards[idx] = { ...next.creditCards[idx]!, ...c };
+        // Mudar o dia de fecho reatribui compras: nunca pode deixar faturas pagas acima do total.
+        const v = validateCardData(next);
+        if (v) return `${v} Reveja os dias de fecho antes de guardar.`;
+        mutate((d) => {
+          const i = d.creditCards.findIndex((x) => x.id === id);
+          if (i >= 0) d.creditCards[i] = { ...d.creditCards[i]!, ...c };
+          return d;
+        });
+        return null;
+      },
+      removeCard: (id) => {
+        const used =
+          data.cardPurchases.some((p) => p.cardId === id) ||
+          data.cardPayments.some((p) => p.cardId === id);
+        mutate((d) => {
+          if (used) {
+            const c = d.creditCards.find((x) => x.id === id);
+            if (c) c.active = false;
+          } else d.creditCards = d.creditCards.filter((x) => x.id !== id);
+          return d;
+        });
+        return used ? "deactivated" : "removed";
+      },
+
+      saveCardPurchase: (p, { id, confirmPaid }) => {
+        const card = data.creditCards.find((c) => c.id === p.cardId);
+        if (!card) return { error: "Escolha um cartão." };
+        if (!p.description.trim()) return { error: "Indique a descrição." };
+        if (!(p.amount > 0)) return { error: "O valor tem de ser maior que zero." };
+        if (!p.date) return { error: "Indique a data da compra." };
+        const n = Math.floor(p.installments);
+        if (!(n >= 1 && n <= 60)) return { error: "O número de prestações tem de estar entre 1 e 60." };
+        const old = id ? data.cardPurchases.find((x) => x.id === id) : undefined;
+        if (id && !old) return { error: "Compra não encontrada." };
+        const candidate = { ...p, installments: n, amount: round2(p.amount), id: id ?? "novo" };
+        const touched = new Set(paidStatementsTouched(data, card, candidate));
+        if (old) {
+          const oldCard = data.creditCards.find((c) => c.id === old.cardId);
+          if (oldCard) for (const s of paidStatementsTouched(data, oldCard, old)) touched.add(s);
+        }
+        if (touched.size > 0 && !confirmPaid) return { error: null, needsConfirm: true };
+        const next = structuredClone(data);
+        if (old) next.cardPurchases = next.cardPurchases.map((x) => (x.id === id ? { ...x, ...candidate, id: x.id } : x));
+        else next.cardPurchases.push({ ...candidate, id: "novo", createdAt: "" });
+        const v = validateCardData(next);
+        if (v) return { error: v };
+        mutate((d) => {
+          if (old) d.cardPurchases = d.cardPurchases.map((x) => (x.id === id ? { ...x, ...candidate, id: x.id } : x));
+          else d.cardPurchases.push({ ...candidate, id: uid(), createdAt: new Date().toISOString() });
+          return d;
+        });
+        return { error: null };
+      },
+      removeCardPurchase: (id, confirmPaid) => {
+        const old = data.cardPurchases.find((x) => x.id === id);
+        if (!old) return { error: "Compra não encontrada." };
+        const card = data.creditCards.find((c) => c.id === old.cardId);
+        if (card && paidStatementsTouched(data, card, old).length > 0 && !confirmPaid)
+          return { error: null, needsConfirm: true };
+        const next = structuredClone(data);
+        next.cardPurchases = next.cardPurchases.filter((x) => x.id !== id);
+        const v = validateCardData(next);
+        if (v) return { error: `${v} Elimine ou ajuste primeiro o pagamento dessa fatura.` };
+        mutate((d) => {
+          d.cardPurchases = d.cardPurchases.filter((x) => x.id !== id);
+          return d;
+        });
+        return { error: null };
+      },
+      saveCardPayment: (p, id) => {
+        if (!data.creditCards.some((c) => c.id === p.cardId)) return "Cartão não encontrado.";
+        if (!data.accounts.some((a) => a.id === p.accountId && !a.archived)) return "Escolha a conta de pagamento.";
+        if (!(p.amount > 0)) return "O valor pago tem de ser maior que zero.";
+        if (!p.date) return "Indique a data do pagamento.";
+        const amount = round2(p.amount);
+        const next = structuredClone(data);
+        if (id) next.cardPayments = next.cardPayments.map((x) => (x.id === id ? { ...x, ...p, amount } : x));
+        else next.cardPayments.push({ ...p, amount, id: "novo", createdAt: "" });
+        const v = validateCardData(next);
+        if (v) return "O valor pago excede o que falta pagar nesta fatura.";
+        mutate((d) => {
+          if (id) d.cardPayments = d.cardPayments.map((x) => (x.id === id ? { ...x, ...p, amount } : x));
+          else d.cardPayments.push({ ...p, amount, id: uid(), createdAt: new Date().toISOString() });
+          return d;
+        });
+        return null;
+      },
+      removeCardPayment: (id) =>
+        mutate((d) => {
+          d.cardPayments = d.cardPayments.filter((x) => x.id !== id);
+          return d;
         }),
 
       resetAll: () =>

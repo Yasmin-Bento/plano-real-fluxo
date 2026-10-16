@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
+  cardViews,
+  totalCardDebt,
   financialPosition,
   monthFlow,
   moneyNow,
@@ -8,7 +10,7 @@ import {
   planVsActual,
   totalReceivable,
 } from "@/finance/engine";
-import { currentMonthKey, formatEUR, formatMonth } from "@/finance/format";
+import { currentMonthKey, formatDate, formatEUR, formatMonth } from "@/finance/format";
 import { useFinance } from "@/finance/store";
 import { EmptyState, Money, MonthNav, Panel, StatRow } from "@/components/finance/ui";
 
@@ -43,6 +45,12 @@ function Dashboard() {
   const comparison = planVsActual(data, month);
   const receber = totalReceivable(data, today);
   const position = financialPosition(data, today);
+  const cards = cardViews(data, today).filter((c) => c.active || c.debt > 0);
+  const cardDebt = totalCardDebt(data);
+  const upcoming = cards
+    .flatMap((c) => c.statements.filter((s) => s.remaining > 0).map((s) => ({ ...s, cardName: c.name })))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+    .slice(0, 4);
   const hasAccounts = data.accounts.some((a) => !a.archived);
 
   return (
@@ -104,6 +112,14 @@ function Dashboard() {
               value={flow.loansNet}
               tone="auto"
               hint="movimenta liquidez, não é consumo"
+            />
+          ) : null}
+          {flow.cardPaid > 0.005 ? (
+            <StatRow
+              label="− Pagamento de faturas de cartão"
+              value={-flow.cardPaid}
+              tone="negative"
+              hint="liquida dívida, não é novo consumo"
             />
           ) : null}
           {Math.abs(flow.other) > 0.005 ? (
@@ -183,6 +199,29 @@ function Dashboard() {
         </div>
       </Panel>
 
+      {cards.length > 0 ? (
+        <Panel
+          title="Cartões de crédito"
+          description="Compras no cartão são consumo na data da compra; o dinheiro só sai da conta ao pagar a fatura."
+          action={<Link to="/cartoes" className="text-sm font-medium text-primary underline">Ver cartões</Link>}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <BigStat label="Dívida de cartões" value={cardDebt} note="Compras confirmadas ainda não pagas (inclui prestações futuras)" />
+            <BigStat label={`Compras no cartão em ${formatMonth(month)}`} value={flow.cardSpending} note="Consumo do mês — ainda não saiu da conta" />
+          </div>
+          {upcoming.length > 0 ? (
+            <ul className="mt-3 divide-y divide-border/60 text-sm">
+              {upcoming.map((s) => (
+                <li key={s.id} className="flex justify-between py-2">
+                  <span>Fatura {s.cardName} — {formatMonth(s.month)} <span className="text-xs text-muted-foreground">· vence {formatDate(s.dueDate)}</span></span>
+                  <span className="tabular-nums">{formatEUR(s.remaining)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Panel>
+      ) : null}
+
       {/* 5 — A RECEBER */}
       <Panel title="A receber e posição financeira">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -194,7 +233,7 @@ function Dashboard() {
           <BigStat
             label="Posição financeira"
             value={position}
-            note="Dinheiro agora + a receber"
+            note={cardDebt > 0.005 ? "Dinheiro agora + a receber − dívida de cartões" : "Dinheiro agora + a receber"}
             highlight
           />
         </div>

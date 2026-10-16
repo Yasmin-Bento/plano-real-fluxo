@@ -59,3 +59,15 @@ export function parseAmount(input: string): number {
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+/** Formata um valor numa moeda ISO 4217 (registos mantêm a sua moeda original). */
+export function formatMoney(value: number, currency: string): string {
+  const n = Number.isFinite(value) ? value : 0;
+  try {
+    return new Intl.NumberFormat("pt-PT", { style: "currency", currency }).format(
+      Math.abs(n) < 0.005 ? 0 : n,
+    );
+  } catch {
+    return `${n.toFixed(2)} ${currency}`;
+  }
+}

@@ -191,7 +191,7 @@ export function SecurityPanel() {
             <div className="mt-3 rounded-lg border border-border bg-muted/40 p-4 text-sm">
               <p className="text-xs text-muted-foreground">
                 Verificados {report.counts.accounts} contas, {report.counts.movements} movimentos,{" "}
-                {report.counts.receivables} empréstimos, {report.counts.people} pessoas e{" "}
+                {report.counts.receivables} empréstimos, {report.counts.people} pessoas, {report.counts.cardPurchases ?? 0} compras no cartão e{" "}
                 {report.counts.plans} meses de planeamento.
               </p>
               {report.issues.length === 0 ? (
