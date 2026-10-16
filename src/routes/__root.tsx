@@ -167,7 +167,7 @@ function RootComponent() {
                   key={item.to}
                   to={item.to}
                   activeOptions={{ exact: item.to === "/" }}
-                  className="px-1 py-3 text-center text-[11px] leading-tight text-muted-foreground"
+                  className="px-0.5 py-3 text-center text-[10px] leading-tight text-muted-foreground"
                   activeProps={{ className: "font-semibold text-primary" }}
                 >
                   {item.label}
