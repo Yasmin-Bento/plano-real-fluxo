@@ -12,6 +12,7 @@ import {
   Panel,
   fieldClass,
 } from "@/components/finance/ui";
+import { SecurityPanel } from "@/components/finance/security";
 
 export const Route = createFileRoute("/configuracoes")({
   head: () => ({
