@@ -13,7 +13,7 @@ import {
   planVsActual,
   totalReceivable,
 } from "@/finance/engine";
-import { currentMonthKey, formatDate, formatEUR, formatMonth } from "@/finance/format";
+import { currentMonthKey, formatDate, formatEUR, formatMoney, formatMonth } from "@/finance/format";
 import { useFinance } from "@/finance/store";
 import { EmptyState, Money, MonthNav, Panel, StatRow } from "@/components/finance/ui";
 
