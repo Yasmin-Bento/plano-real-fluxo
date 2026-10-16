@@ -968,6 +968,89 @@ export function goalViews(data: FinanceData, today: string): GoalView[] {
   });
 }
 
+/* --------------------------------- atividade de cartões (listagens) ------- */
+
+export interface CardActivityRow {
+  kind: "purchase" | "payment";
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  currency: string;
+  cardId: string;
+  cardName: string;
+  categoryId?: string | undefined;
+  accountId?: string | undefined;
+  notes?: string | undefined;
+}
+
+/**
+ * Compras e pagamentos de faturas filtrados como os movimentos, para listar
+ * em Movimentações/Relatórios. NUNCA se misturam nas entradas/saídas:
+ * compras são consumo na data da compra; pagamentos são liquidação de dívida.
+ * Com um filtro de tipo ativo, a atividade de cartões não é incluída (evita
+ * classificações erradas).
+ */
+export function filterCardActivity(data: FinanceData, f: MovementFilter): CardActivityRow[] {
+  if (f.type) return [];
+  const text = f.text?.trim().toLocaleLowerCase("pt-PT");
+  const cardName = (id: string) => (data.creditCards ?? []).find((c) => c.id === id)?.name ?? "Cartão";
+  const rows: CardActivityRow[] = [];
+  for (const p of data.cardPurchases ?? []) {
+    if (f.accountId) continue; // compras no cartão não saem de nenhuma conta
+    if (f.categoryId && p.categoryId !== f.categoryId) continue;
+    rows.push({
+      kind: "purchase",
+      id: p.id,
+      date: p.date,
+      description: p.description,
+      amount: p.amount,
+      currency: p.currency,
+      cardId: p.cardId,
+      cardName: cardName(p.cardId),
+      categoryId: p.categoryId,
+      notes: p.notes,
+    });
+  }
+  for (const p of data.cardPayments ?? []) {
+    if (f.accountId && p.accountId !== f.accountId) continue;
+    if (f.categoryId) continue; // pagamentos de fatura não têm categoria
+    rows.push({
+      kind: "payment",
+      id: p.id,
+      date: p.date,
+      description: `Pagamento de fatura — ${cardName(p.cardId)}`,
+      amount: p.amount,
+      currency: mainCurrency(data),
+      cardId: p.cardId,
+      cardName: cardName(p.cardId),
+      accountId: p.accountId,
+      notes: p.notes,
+    });
+  }
+  return rows
+    .filter((r) => {
+      if (f.from && r.date < f.from) return false;
+      if (f.to && r.date > f.to) return false;
+      if (f.min !== undefined && r.amount < f.min) return false;
+      if (f.max !== undefined && r.amount > f.max) return false;
+      if (text) {
+        const hay = `${r.description} ${r.notes ?? ""}`.toLocaleLowerCase("pt-PT");
+        if (!hay.includes(text)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function cardActivityTotals(rows: CardActivityRow[]) {
+  return {
+    count: rows.length,
+    spending: round2(rows.filter((r) => r.kind === "purchase").reduce((s, r) => s + r.amount, 0)),
+    paid: round2(rows.filter((r) => r.kind === "payment").reduce((s, r) => s + r.amount, 0)),
+  };
+}
+
 /* --------------------------------------- recomendação de poupança --------- */
 
 export interface GoalRecommendation {
