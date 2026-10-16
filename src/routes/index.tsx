@@ -234,6 +234,60 @@ function Dashboard() {
         </Panel>
       ) : null}
 
+      {/* 4b — METAS E ASSINATURAS */}
+      {goals.length > 0 || upcomingSubs.length > 0 ? (
+        <Panel
+          title="Metas e assinaturas"
+          description="Dinheiro reservado em jarros virtuais e cobranças de assinaturas previstas para os próximos 30 dias."
+        >
+          {goals.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <BigStat
+                label="Reservado em metas"
+                value={jarReserved}
+                note="Continua nas suas contas, mas não conta como livre"
+              />
+              <div className="rounded-xl border border-border px-4 py-3">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                  Metas ativas
+                </p>
+                <ul className="mt-1 space-y-1 text-sm">
+                  {goals.slice(0, 3).map((g) => (
+                    <li key={g.id} className="flex justify-between gap-2">
+                      <span className="truncate">{g.name}</span>
+                      <span className="tabular-nums text-muted-foreground">{g.progress}%</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link to="/metas" className="mt-2 inline-block text-sm font-medium text-primary underline">
+                  Ver metas
+                </Link>
+              </div>
+            </div>
+          ) : null}
+          {upcomingSubs.length > 0 ? (
+            <ul className="mt-3 divide-y divide-border/60 text-sm">
+              {upcomingSubs.map((o) => (
+                <li key={o.key} className="flex justify-between gap-2 py-2">
+                  <span>
+                    {o.subscription.name}{" "}
+                    <span className="text-xs text-muted-foreground">· {formatDate(o.date)}</span>
+                  </span>
+                  <span className="tabular-nums">
+                    {o.estimatedMain !== null ? formatEUR(o.estimatedMain) : formatMoney(o.subscription.amount, o.subscription.currency)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {upcomingSubs.length > 0 ? (
+            <Link to="/assinaturas" className="mt-2 inline-block text-sm font-medium text-primary underline">
+              Ver assinaturas
+            </Link>
+          ) : null}
+        </Panel>
+      ) : null}
+
       {/* 5 — A RECEBER */}
       <Panel title="A receber e posição financeira">
         <div className="grid gap-3 sm:grid-cols-2">
