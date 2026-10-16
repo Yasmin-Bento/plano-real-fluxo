@@ -45,13 +45,16 @@ export const Route = createFileRoute("/movimentacoes")({
       },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>): MovSearch => ({
+  validateSearch: (raw: Record<string, unknown>): MovSearch => {
+    const s = raw as { categoryId?: unknown; accountId?: unknown; from?: unknown; to?: unknown; cards?: unknown };
+    return {
     categoryId: typeof s.categoryId === "string" ? s.categoryId : undefined,
     accountId: typeof s.accountId === "string" ? s.accountId : undefined,
     from: typeof s.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.from) ? s.from : undefined,
     to: typeof s.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.to) ? s.to : undefined,
     cards: s.cards === true || s.cards === "1" ? true : undefined,
-  }),
+  };
+  },
   component: Movimentacoes,
 });
 
