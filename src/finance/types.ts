@@ -293,6 +293,10 @@ export const emptyData = (): FinanceData => ({
   creditCards: [],
   cardPurchases: [],
   cardPayments: [],
+  subscriptions: [],
+  subscriptionPayments: [],
+  goals: [],
+  jarMovements: [],
   settings: {},
 });
 
