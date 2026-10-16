@@ -173,6 +173,12 @@ interface FinanceContextValue {
     actual: { amount: number; date: string; accountId: string; categoryId?: string | undefined },
   ) => void;
   unmarkPlannedExpense: (month: string, itemId: string) => void;
+  /**
+   * Substitui TODOS os dados por um backup já validado.
+   * Só deve ser chamada depois de validação completa, confirmação explícita
+   * do utilizador e descarga automática de um backup do estado atual.
+   */
+  importData: (d: FinanceData) => void;
   resetAll: () => void;
 }
 
