@@ -38,7 +38,7 @@ describe("despesa paga com cartão de crédito (Movimentações)", () => {
     expect(cons.filter((r) => r.id === "p1")).toHaveLength(1);
     expect(cons.reduce((s, r) => s + r.amount, 0)).toBe(80);
     // Não é saída de caixa do mês.
-    expect(monthCashView(d, "2026-10").expenses).toBe(0);
+    expect(monthCashView(d, "2026-10", "2026-10-16").expenses).toBe(0);
   });
 
   it("fatura aparece no planeamento como uma só obrigação consolidada", () => {
@@ -58,7 +58,7 @@ describe("despesa paga com cartão de crédito (Movimentações)", () => {
     const v = cardView(d, card, "2026-11-04");
     expect(v.debt).toBe(80);
     expect(v.statements[0]?.status).toBe("parcial");
-    const nov = monthCashView(d, "2026-11");
+    const nov = monthCashView(d, "2026-11", "2026-11-04");
     expect(nov.cardPaid).toBe(120);
     expect(nov.expenses).toBe(0);
     const cons = consumptionRows(d, "2026-11-01", "2026-11-30");
