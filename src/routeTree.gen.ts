@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AssinaturasRouteImport } from './routes/assinaturas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
+import { Route as MetasRouteImport } from './routes/metas'
 import { Route as MovimentacoesRouteImport } from './routes/movimentacoes'
 import { Route as PlaneamentoRouteImport } from './routes/planeamento'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
@@ -33,6 +34,11 @@ const AssinaturasRoute = AssinaturasRouteImport.update({
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MetasRoute = MetasRouteImport.update({
+  id: '/metas',
+  path: '/metas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MovimentacoesRoute = MovimentacoesRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/assinaturas': typeof AssinaturasRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/metas': typeof MetasRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
   '/relatorios': typeof RelatoriosRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/assinaturas': typeof AssinaturasRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/metas': typeof MetasRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
   '/relatorios': typeof RelatoriosRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/assinaturas': typeof AssinaturasRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/metas': typeof MetasRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
   '/relatorios': typeof RelatoriosRoute
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/assinaturas'
     | '/configuracoes'
+    | '/metas'
     | '/movimentacoes'
     | '/planeamento'
     | '/relatorios'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/assinaturas'
     | '/configuracoes'
+    | '/metas'
     | '/movimentacoes'
     | '/planeamento'
     | '/relatorios'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/'
     | '/assinaturas'
     | '/configuracoes'
+    | '/metas'
     | '/movimentacoes'
     | '/planeamento'
     | '/relatorios'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AssinaturasRoute: typeof AssinaturasRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
+  MetasRoute: typeof MetasRoute
   MovimentacoesRoute: typeof MovimentacoesRoute
   PlaneamentoRoute: typeof PlaneamentoRoute
   RelatoriosRoute: typeof RelatoriosRoute
@@ -181,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/configuracoes'
       fullPath: '/configuracoes'
       preLoaderRoute: typeof ConfiguracoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/metas': {
+      id: '/metas'
+      path: '/metas'
+      fullPath: '/metas'
+      preLoaderRoute: typeof MetasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/movimentacoes': {
@@ -239,6 +259,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AssinaturasRoute: AssinaturasRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
+  MetasRoute: MetasRoute,
   MovimentacoesRoute: MovimentacoesRoute,
   PlaneamentoRoute: PlaneamentoRoute,
   RelatoriosRoute: RelatoriosRoute,
