@@ -14,18 +14,8 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { FinanceProvider } from "../finance/store";
 import { Toaster } from "../components/ui/sonner";
-
-const NAV = [
-  { to: "/", label: "Dashboard" },
-  { to: "/planeamento", label: "Planeamento" },
-  { to: "/movimentacoes", label: "Movimentações" },
-  { to: "/a-receber", label: "A Receber" },
-  { to: "/cartoes", label: "Cartões" },
-  { to: "/assinaturas", label: "Assinaturas" },
-  { to: "/metas", label: "Metas" },
-  { to: "/relatorios", label: "Relatórios" },
-  { to: "/configuracoes", label: "Configurações" },
-] as const;
+import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
+import { AppSidebar } from "../components/app-sidebar";
 
 function NotFoundComponent() {
   return (
