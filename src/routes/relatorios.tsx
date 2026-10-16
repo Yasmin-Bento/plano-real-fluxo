@@ -215,8 +215,22 @@ function MovementsReport() {
           </table>
         )}
       </Panel>
+      {withCards && cardByCat.length > 0 ? (
+        <Panel title="Compras no cartão por categoria">
+          <table className="w-full text-sm">
+            <tbody>
+              {cardByCat.map((c) => (
+                <tr key={c.key} className="border-b border-border/60 last:border-0">
+                  <td className="py-2">{c.name}</td>
+                  <td className="py-2 text-right tabular-nums">{formatEUR(c.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      ) : null}
       <Panel title="Movimentos">
-        {movs.length === 0 ? (
+        {movs.length === 0 && cardRows.length === 0 ? (
           <EmptyState>Nenhum movimento corresponde.</EmptyState>
         ) : (
           <div className="overflow-x-auto">
