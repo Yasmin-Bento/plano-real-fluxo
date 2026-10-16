@@ -2,7 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   cardViews,
+  goalViews,
+  subscriptionOccurrences,
   totalCardDebt,
+  totalJarReserved,
   financialPosition,
   monthFlow,
   moneyNow,
@@ -47,6 +50,15 @@ function Dashboard() {
   const position = financialPosition(data, today);
   const cards = cardViews(data, today).filter((c) => c.active || c.debt > 0);
   const cardDebt = totalCardDebt(data);
+  const jarReserved = totalJarReserved(data);
+  const goals = goalViews(data, today).filter((g) => g.status === "active");
+  const nextMonthDay = (() => {
+    const d = new Date(`${today}T00:00:00`);
+    d.setDate(d.getDate() + 30);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  })();
+  const upcomingSubs = subscriptionOccurrences(data, today, nextMonthDay).slice(0, 5);
   const upcoming = cards
     .flatMap((c) => c.statements.filter((s) => s.remaining > 0).map((s) => ({ ...s, cardName: c.name })))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
