@@ -297,7 +297,9 @@ interface FinanceContextValue {
   setRatesCache: (rates: Record<string, CachedRate>) => void;
 }
 
-const FinanceContext = createContext<FinanceContextValue | null>(null);
+// Keep one context instance across hot reloads, so Provider and consumers never get out of sync.
+const g = globalThis as unknown as { __financeCtx?: React.Context<FinanceContextValue | null> };
+const FinanceContext = (g.__financeCtx ??= createContext<FinanceContextValue | null>(null));
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<FinanceData>(() => emptyData());
