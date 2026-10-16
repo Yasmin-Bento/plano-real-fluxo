@@ -5,6 +5,9 @@
 import { round2 } from "./format";
 import type {
   Account,
+  CardPayment,
+  CardPurchase,
+  CreditCard,
   FinanceData,
   MonthPlan,
   Movement,
@@ -186,6 +189,10 @@ export interface MonthFlow {
   expenses: number;
   balance: number;
   loansNet: number;
+  /** Pagamentos de faturas de cartão (saída de caixa, não consumo). */
+  cardPaid: number;
+  /** Compras no cartão neste mês (consumo; ainda não saiu da conta). */
+  cardSpending: number;
   other: number;
   closingBalance: number;
 }
@@ -214,9 +221,23 @@ export function monthFlow(data: FinanceData, month: string): MonthFlow {
     ),
   );
 
+  const liquidIds = new Set(activeAccounts(data).filter(isLiquid).map((a) => a.id));
+  const cardPaid = round2(
+    (data.cardPayments ?? [])
+      .filter((p) => p.date >= start && p.date < end && liquidIds.has(p.accountId))
+      .reduce((s, p) => s + p.amount, 0),
+  );
+  const cardSpending = round2(
+    (data.cardPurchases ?? [])
+      .filter((p) => p.date >= start && p.date < end)
+      .reduce((s, p) => s + p.amount, 0),
+  );
+
   const openingBalance = moneyNow(data, start).total;
   const closingBalance = moneyNow(data, end).total;
-  const other = round2(closingBalance - (openingBalance + income - expenses + loansNet));
+  const other = round2(
+    closingBalance - (openingBalance + income - expenses + loansNet - cardPaid),
+  );
 
   return {
     month,
@@ -225,6 +246,8 @@ export function monthFlow(data: FinanceData, month: string): MonthFlow {
     expenses,
     balance: round2(income - expenses),
     loansNet,
+    cardPaid,
+    cardSpending,
     other,
     closingBalance,
   };
@@ -276,9 +299,16 @@ export function planSummary(
 ): PlanSummary {
   const plan = getPlan(data, month);
   const expectedIncome = round2(plan.incomes.reduce((s, i) => s + i.amount, 0));
-  const plannedCommitments = round2(plan.expenses.reduce((s, e) => s + e.amount, 0));
+  // Faturas de cartão: UMA obrigação consolidada por fatura, pelo mês de vencimento.
+  const cardDue = statementsDueInMonth(data, month);
+  const cardDueTotal = cardDue.reduce((s, st) => s + st.total, 0);
+  const cardDueRemaining = cardDue.reduce((s, st) => s + st.remaining, 0);
+  const plannedCommitments = round2(
+    plan.expenses.reduce((s, e) => s + e.amount, 0) + cardDueTotal,
+  );
   const pendingCommitments = round2(
-    plan.expenses.filter((e) => !e.movementId).reduce((s, e) => s + e.amount, 0),
+    plan.expenses.filter((e) => !e.movementId).reduce((s, e) => s + e.amount, 0) +
+      cardDueRemaining,
   );
   const openingPosition = expectedOpeningPosition(data, month, currentMonth, depth);
   const reserved = round2(plan.reserved);
@@ -331,7 +361,8 @@ export function planVsActual(data: FinanceData, month: string): PlanVsActual {
 /* ------------------------------------------------------- posição ---------- */
 
 export function financialPosition(data: FinanceData, today: string): number {
-  return round2(moneyNow(data).total + totalReceivable(data, today));
+  // Jarros/cofrinhos já fazem parte do Dinheiro agora — nunca somados duas vezes.
+  return round2(moneyNow(data).total + totalReceivable(data, today) - totalCardDebt(data));
 }
 
 /* ------------------------------------------------------- pessoas ---------- */
@@ -511,4 +542,216 @@ export function loanTotals(loans: ReceivableView[]) {
     repaid: round2(loans.reduce((s, r) => s + r.repaid, 0)),
     outstanding: round2(loans.reduce((s, r) => s + Math.max(0, r.remaining), 0)),
   };
+}
+
+/* ------------------------------------------------ cartões de crédito ------ */
+/*
+ * REGRAS DE FATURA (documentadas):
+ * - Dia de fecho/vencimento > dias do mês -> usa o último dia do mês (ex.: 31 -> 28/29 em fevereiro).
+ * - Compra com dia <= dia de fecho do seu mês entra na fatura que fecha nesse mês;
+ *   compra depois do fecho entra na fatura do mês seguinte.
+ * - Vencimento = primeira ocorrência do dia de vencimento DEPOIS da data de fecho
+ *   (mesmo mês se dueDay > closingDay, senão mês seguinte).
+ * - Prestações: a prestação i (0..n-1) vai para a fatura (mês da 1.ª + i).
+ *   Cálculo em cêntimos; o resto do arredondamento vai para a 1.ª prestação.
+ * - Identidade da fatura: `${cardId}:${YYYY-MM}` (mês de fecho). Faturas são sempre derivadas.
+ */
+
+const toCents = (n: number) => Math.round(n * 100);
+const fromCents = (c: number) => c / 100;
+
+function daysInMonth(monthKey: string): number {
+  const [y, m] = monthKey.split("-").map(Number);
+  return new Date(y as number, m as number, 0).getDate();
+}
+
+export function clampedDate(monthKey: string, day: number): string {
+  const d = Math.min(Math.max(1, Math.floor(day)), daysInMonth(monthKey));
+  return `${monthKey}-${String(d).padStart(2, "0")}`;
+}
+
+export function statementMonthFor(card: Pick<CreditCard, "closingDay">, date: string): string {
+  const month = monthOf(date);
+  return date <= clampedDate(month, card.closingDay) ? month : addMonths(month, 1);
+}
+
+export function statementDates(
+  card: Pick<CreditCard, "closingDay" | "dueDay">,
+  month: string,
+): { closingDate: string; dueDate: string } {
+  const closingDate = clampedDate(month, card.closingDay);
+  const sameMonthDue = clampedDate(month, card.dueDay);
+  const dueDate = sameMonthDue > closingDate ? sameMonthDue : clampedDate(addMonths(month, 1), card.dueDay);
+  return { closingDate, dueDate };
+}
+
+export interface InstallmentShare {
+  purchaseId: string;
+  index: number;
+  count: number;
+  statementMonth: string;
+  amount: number;
+}
+
+export function installmentSchedule(
+  card: Pick<CreditCard, "closingDay">,
+  p: Pick<CardPurchase, "id" | "amount" | "date" | "installments">,
+): InstallmentShare[] {
+  const n = Math.max(1, Math.floor(p.installments || 1));
+  const total = toCents(p.amount);
+  const base = Math.floor(total / n);
+  const rest = total - base * n;
+  const first = statementMonthFor(card, p.date);
+  return Array.from({ length: n }, (_, i) => ({
+    purchaseId: p.id,
+    index: i + 1,
+    count: n,
+    statementMonth: addMonths(first, i),
+    amount: fromCents(base + (i === 0 ? rest : 0)),
+  }));
+}
+
+export const statementId = (cardId: string, month: string) => `${cardId}:${month}`;
+
+export type StatementStatus = "aberta" | "fechada" | "parcial" | "paga" | "atraso";
+export const STATEMENT_STATUS_LABELS: Record<StatementStatus, string> = {
+  aberta: "Aberta",
+  fechada: "Fechada",
+  parcial: "Parcialmente paga",
+  paga: "Paga",
+  atraso: "Em atraso",
+};
+
+export interface Statement {
+  id: string;
+  cardId: string;
+  month: string;
+  closingDate: string;
+  dueDate: string;
+  total: number;
+  paid: number;
+  remaining: number;
+  status: StatementStatus;
+  items: (InstallmentShare & { purchase: CardPurchase })[];
+  payments: CardPayment[];
+}
+
+export function cardStatements(data: FinanceData, card: CreditCard, today: string): Statement[] {
+  const byMonth = new Map<string, { cents: number; items: Statement["items"] }>();
+  for (const p of data.cardPurchases ?? []) {
+    if (p.cardId !== card.id) continue;
+    for (const share of installmentSchedule(card, p)) {
+      const e = byMonth.get(share.statementMonth) ?? { cents: 0, items: [] };
+      e.cents += toCents(share.amount);
+      e.items.push({ ...share, purchase: p });
+      byMonth.set(share.statementMonth, e);
+    }
+  }
+  const payments = (data.cardPayments ?? []).filter((p) => p.cardId === card.id);
+  // Pagamentos de faturas sem compras continuam visíveis (nunca escondidos).
+  for (const pay of payments) {
+    const month = pay.statementId.split(":").pop() ?? "";
+    if (/^\d{4}-\d{2}$/.test(month) && !byMonth.has(month)) byMonth.set(month, { cents: 0, items: [] });
+  }
+  return [...byMonth.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, e]) => {
+      const id = statementId(card.id, month);
+      const pays = payments.filter((p) => p.statementId === id);
+      const paidC = pays.reduce((s, p) => s + toCents(p.amount), 0);
+      const remC = e.cents - paidC;
+      const { closingDate, dueDate } = statementDates(card, month);
+      let status: StatementStatus;
+      if (e.cents > 0 && remC <= 0) status = "paga";
+      else if (today > dueDate && remC > 0) status = "atraso";
+      else if (paidC > 0) status = "parcial";
+      else if (today <= closingDate) status = "aberta";
+      else status = "fechada";
+      return {
+        id,
+        cardId: card.id,
+        month,
+        closingDate,
+        dueDate,
+        total: fromCents(e.cents),
+        paid: fromCents(paidC),
+        remaining: fromCents(Math.max(0, remC)),
+        status,
+        items: e.items,
+        payments: pays,
+      };
+    });
+}
+
+export interface CardView extends CreditCard {
+  /** Utilização real: compras confirmadas (incl. prestações futuras) − pagamentos. */
+  debt: number;
+  available: number;
+  utilization: number;
+  current?: Statement | undefined;
+  nextDue?: Statement | undefined;
+  statements: Statement[];
+}
+
+export function cardView(data: FinanceData, card: CreditCard, today: string): CardView {
+  const statements = cardStatements(data, card, today);
+  const debtC = statements.reduce((s, st) => s + toCents(st.total) - toCents(st.paid), 0);
+  const debt = fromCents(Math.max(0, debtC));
+  const currentMonth = statementMonthFor(card, today);
+  return {
+    ...card,
+    debt,
+    available: round2(card.limit - debt),
+    utilization: card.limit > 0 ? debt / card.limit : 0,
+    current: statements.find((s) => s.month === currentMonth),
+    nextDue: statements.find((s) => s.remaining > 0 && s.closingDate < today) ??
+      statements.find((s) => s.remaining > 0),
+    statements,
+  };
+}
+
+export function cardViews(data: FinanceData, today: string): CardView[] {
+  return (data.creditCards ?? []).map((c) => cardView(data, c, today));
+}
+
+export function totalCardDebt(data: FinanceData): number {
+  const today = new Date().toISOString().slice(0, 10);
+  return round2(cardViews(data, today).reduce((s, c) => s + c.debt, 0));
+}
+
+/** Faturas com vencimento no mês — usadas no Planeamento como obrigação única. */
+export function statementsDueInMonth(
+  data: FinanceData,
+  month: string,
+): (Statement & { cardName: string })[] {
+  const today = new Date().toISOString().slice(0, 10);
+  const out: (Statement & { cardName: string })[] = [];
+  for (const c of data.creditCards ?? []) {
+    for (const st of cardStatements(data, c, today)) {
+      if (monthOf(st.dueDate) === month && st.total > 0) out.push({ ...st, cardName: c.name });
+    }
+  }
+  return out;
+}
+
+/** Faturas afetadas por uma compra que já têm pagamentos (exige confirmação ao editar). */
+export function paidStatementsTouched(
+  data: FinanceData,
+  card: CreditCard,
+  p: Pick<CardPurchase, "id" | "amount" | "date" | "installments">,
+): string[] {
+  const ids = new Set(installmentSchedule(card, p).map((s) => statementId(card.id, s.statementMonth)));
+  return [...ids].filter((id) => (data.cardPayments ?? []).some((pay) => pay.statementId === id));
+}
+
+/** Valida que nenhuma fatura fica com pagamentos acima do total. Devolve erro ou null. */
+export function validateCardData(data: FinanceData): string | null {
+  const today = new Date().toISOString().slice(0, 10);
+  for (const c of data.creditCards ?? []) {
+    for (const st of cardStatements(data, c, today)) {
+      if (toCents(st.paid) > toCents(st.total))
+        return `A fatura de ${st.month} do cartão "${c.name}" ficaria com pagamentos (${st.paid.toFixed(2)}) superiores ao total (${st.total.toFixed(2)}).`;
+    }
+  }
+  return null;
 }
