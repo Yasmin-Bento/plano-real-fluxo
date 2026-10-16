@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Modal, ghostBtn, primaryBtn } from "@/components/finance/dialogs";
 import { toast } from "sonner";
