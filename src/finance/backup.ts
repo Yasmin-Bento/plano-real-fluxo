@@ -458,6 +458,58 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
     if (!(j.amount > 0)) err("Um movimento de jarro tem um valor inválido.");
   }
 
+  // Fase 4 — continuidade mensal (só leitura; saldos são sempre derivados).
+  const allDates = [
+    ...data.movements.map((m) => m.date),
+    ...(data.cardPayments ?? []).map((p) => p.date),
+  ].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  if (allDates.length > 0) {
+    const first = allDates.reduce((a, b) => (a < b ? a : b)).slice(0, 7);
+    const last = today.slice(0, 7);
+    const series = carryoverSeries(data, first, last > first ? last : first);
+    for (let i = 1; i < series.length; i++) {
+      const prev = series[i - 1]!;
+      const cur = series[i]!;
+      if (Math.abs(prev.closing - cur.carriedIn) > 0.005)
+        err(`O saldo trazido para ${cur.month} não coincide com o fecho de ${prev.month}.`);
+    }
+  }
+  // Saldos consolidados = soma dos saldos das contas.
+  const liquidSum = accountsWithBalances(data)
+    .filter((a) => a.type !== "restricted")
+    .reduce((s, a) => s + a.balance, 0);
+  if (Math.abs(liquidSum - moneyNow(data).total) > 0.01)
+    err("O saldo consolidado não coincide com a soma das contas.");
+  // Saldos iniciais mensais nunca são guardados como receitas.
+  const carryLike = data.movements.filter(
+    (m) => m.type === "income" && /saldo (trazido|transitado|do mês anterior)/i.test(m.description),
+  );
+  if (carryLike.length > 0)
+    warn(
+      `${carryLike.length} receita(s) parecem saldos trazidos do mês anterior — o saldo transita automaticamente; verifique se não estão duplicados.`,
+    );
+  // Possíveis pagamentos de fatura duplicados (mesma fatura, data, conta e valor).
+  const payKeys = new Map<string, number>();
+  for (const p of data.cardPayments ?? []) {
+    const k = `${p.statementId}|${p.date}|${p.accountId}|${p.amount}`;
+    payKeys.set(k, (payKeys.get(k) ?? 0) + 1);
+  }
+  for (const [k, n] of payKeys)
+    if (n > 1) warn(`Possível pagamento de fatura duplicado (${n}×) em ${k.split("|")[1]}.`);
+  // Jarros: o reservado numa conta não pode exceder o saldo dessa conta.
+  const reservedByAcc = new Map<string, number>();
+  for (const g of goals) {
+    const b = Math.max(0, jarBalance(data, g.id));
+    const accs = (data.jarMovements ?? []).filter((j) => j.goalId === g.id);
+    const acc = g.accountId ?? accs[accs.length - 1]?.accountId;
+    if (acc && b > 0) reservedByAcc.set(acc, (reservedByAcc.get(acc) ?? 0) + b);
+  }
+  for (const a of accountsWithBalances(data)) {
+    const r = reservedByAcc.get(a.id) ?? 0;
+    if (r > a.balance + 0.005)
+      warn(`Reservado em metas na conta "${a.name}" é superior ao seu saldo — possível dupla reserva.`);
+  }
+
   return {
     issues,
     checkedAt: new Date().toISOString(),
