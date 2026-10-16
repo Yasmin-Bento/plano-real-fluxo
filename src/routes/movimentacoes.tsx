@@ -1,7 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { accountsWithBalances, filterMovements, movementTotals } from "@/finance/engine";
+import {
+  accountsWithBalances,
+  cardActivityTotals,
+  filterCardActivity,
+  filterMovements,
+  movementTotals,
+} from "@/finance/engine";
 import { EditMovementDialog, ConfirmDelete } from "@/components/finance/dialogs";
 import { MovementFilterBar, useMovementFilter } from "@/components/finance/movement-filters";
 import { useNavigate } from "@tanstack/react-router";
@@ -57,6 +63,7 @@ function Movimentacoes() {
   const [fromAccountId, setFromAccountId] = useState("");
   const [toAccountId, setToAccountId] = useState("");
   const [notes, setNotes] = useState("");
+  const [showCards, setShowCards] = useState(false);
 
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
 
@@ -64,6 +71,9 @@ function Movimentacoes() {
   const categories = data.categories.filter((c) => !c.archived);
   const movements = filterMovements(data, filter);
   const totals = movementTotals(movements);
+  const hasCards = (data.creditCards ?? []).length > 0;
+  const cardRows = showCards && hasCards ? filterCardActivity(data, filter) : [];
+  const cardTotals = cardActivityTotals(cardRows);
   const categoryName = (id?: string) => data.categories.find((c) => c.id === id)?.name;
   const openEdit = (m: Movement) => {
     // Empréstimos ligados a A Receber editam-se no perfil da pessoa (mantém tudo sincronizado).
