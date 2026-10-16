@@ -1476,7 +1476,10 @@ export function upcomingPayments(
 
   // 3. Assinaturas ainda não confirmadas (as confirmadas já são despesa ou
   //    compra no cartão — e, no cartão, já estão dentro da fatura acima).
-  for (const occ of subscriptionOccurrences(data, today, horizon)) {
+  // Inclui ocorrências em atraso (mês anterior em diante) — uma cobrança por
+  // confirmar não desaparece só porque a data de vencimento já passou.
+  const subsFrom = monthFirstDay(addMonths(monthOf(today), -1));
+  for (const occ of subscriptionOccurrences(data, subsFrom, horizon)) {
     const sub = occ.subscription;
     const viaCard = sub.paymentMethod === "credit_card";
     out.push({
