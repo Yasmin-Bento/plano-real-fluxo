@@ -272,6 +272,8 @@ function Configuracoes() {
           ))}
         </ul>
       </Panel>
+
+      <SecurityPanel />
     </div>
   );
 }
