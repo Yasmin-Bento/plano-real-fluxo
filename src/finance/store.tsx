@@ -8,20 +8,26 @@ import {
   type ReactNode,
 } from "react";
 import { todayISO, round2 } from "./format";
-import { normalizeName, validateCardData, paidStatementsTouched } from "./engine";
+import { jarBalance, normalizeName, validateCardData, paidStatementsTouched } from "./engine";
+import { fetchReferenceRates, rateIsStale, rateKey } from "./rates";
 import type {
   Account,
+  CachedRate,
   CardPayment,
   CardPurchase,
   CreditCard,
   Category,
   FinanceData,
+  Goal,
+  JarMovement,
   MonthPlan,
   Movement,
   PlannedExpense,
   PlannedIncome,
   Person,
   Receivable,
+  Subscription,
+  SubscriptionPayment,
 } from "./types";
 import { emptyData, emptyPlan } from "./types";
 
@@ -112,6 +118,11 @@ function migrate(d: FinanceData): FinanceData {
     creditCards: Array.isArray(d.creditCards) ? d.creditCards : [],
     cardPurchases: Array.isArray(d.cardPurchases) ? d.cardPurchases : [],
     cardPayments: Array.isArray(d.cardPayments) ? d.cardPayments : [],
+    // Fase 3b: assinaturas, metas e jarros — aditivos, nunca tocam em registos antigos.
+    subscriptions: Array.isArray(d.subscriptions) ? d.subscriptions : [],
+    subscriptionPayments: Array.isArray(d.subscriptionPayments) ? d.subscriptionPayments : [],
+    goals: Array.isArray(d.goals) ? d.goals : [],
+    jarMovements: Array.isArray(d.jarMovements) ? d.jarMovements : [],
     settings: d.settings && typeof d.settings === "object" ? d.settings : {},
   };
 }
@@ -218,6 +229,40 @@ interface FinanceContextValue {
   removeCardPurchase: (id: string, confirmPaid?: boolean) => { error: string | null; needsConfirm?: boolean | undefined };
   saveCardPayment: (p: Omit<CardPayment, "id" | "createdAt">, id?: string) => string | null;
   removeCardPayment: (id: string) => void;
+  // assinaturas (devolvem mensagem de erro ou null)
+  addSubscription: (s: Omit<Subscription, "id" | "createdAt" | "status">) => string | null;
+  updateSubscription: (id: string, s: Omit<Subscription, "id" | "createdAt" | "status">) => string | null;
+  setSubscriptionStatus: (id: string, status: Subscription["status"]) => void;
+  /** Só apaga assinaturas sem pagamentos confirmados; caso contrário, cancela. */
+  removeSubscription: (id: string) => "removed" | "canceled";
+  /**
+   * Confirma uma ocorrência: cria o movimento de despesa (débito/débito direto)
+   * ou a compra no cartão, e opcionalmente um A Receber (reembolso).
+   * Nunca cria duplicados para a mesma ocorrência.
+   */
+  confirmSubscriptionPayment: (args: {
+    subscriptionId: string;
+    occurrenceDate: string;
+    date: string;
+    amount: number;
+    amountMain?: number | undefined;
+    responsibility: SubscriptionPayment["responsibility"];
+    personId?: string | undefined;
+    notes?: string | undefined;
+  }) => string | null;
+  /** Anula uma confirmação e remove os registos financeiros que criou. */
+  removeSubscriptionPayment: (id: string) => string | null;
+  // metas e jarros virtuais (devolvem mensagem de erro ou null)
+  addGoal: (g: Omit<Goal, "id" | "createdAt" | "status">) => string | null;
+  updateGoal: (id: string, g: Omit<Goal, "id" | "createdAt" | "status">) => string | null;
+  setGoalStatus: (id: string, status: Goal["status"]) => void;
+  /** Só apaga metas com jarro a zero e sem movimentos. */
+  removeGoal: (id: string) => string | null;
+  /** Depósito/levantamento no jarro virtual — NÃO altera saldos de contas. */
+  addJarMovement: (j: Omit<JarMovement, "id" | "createdAt">) => string | null;
+  removeJarMovement: (id: string) => void;
+  /** Guarda taxas de referência em cache (settings.rates). */
+  setRatesCache: (rates: Record<string, CachedRate>) => void;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
