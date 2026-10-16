@@ -54,7 +54,8 @@ function dashboardUpcoming(d: FinanceData, month: string, today: string) {
     return dt.toISOString().slice(0, 10);
   })();
   const currentMonth = today.slice(0, 7);
-  return upcomingPayments(d, today, monthEnd).filter(
+  const subsFrom = monthFirstDay(addMonths(currentMonth, -1));
+  return upcomingPayments(d, today, monthEnd, subsFrom).filter(
     (i) =>
       monthOf(i.date) === month ||
       (month >= currentMonth && i.date < today && monthOf(i.date) < month),
@@ -71,12 +72,13 @@ describe("Próximos pagamentos — filtro por mês do Dashboard", () => {
     expect(desc).not.toContain("Renda nov"); // mês seguinte excluído
   });
 
-  it("mês futuro: exclui meses anteriores e não marca atrasos relativos ao futuro", () => {
+  it("mês futuro: inclui atrasos reais, mas não marca atrasos relativos ao futuro", () => {
     const items = dashboardUpcoming(base(), "2026-11", TODAY);
     const desc = items.map((i) => i.description);
     expect(desc).toContain("Renda nov");
     expect(desc).toContain("SubOut"); // 20/11
-    expect(desc).not.toContain("Renda out");
+    // Atrasos reais (anteriores a hoje) continuam visíveis em meses futuros.
+    expect(desc).toContain("Renda out");
     // Estado de atraso usa a data real de hoje, não o mês selecionado.
     const nov = items.find((i) => i.description === "Renda nov");
     expect(nov?.status).not.toBe("atraso");
@@ -107,6 +109,9 @@ describe("Próximos pagamentos — filtro por mês do Dashboard", () => {
       } as never,
     ];
     const items = dashboardUpcoming(d, "2026-10", TODAY);
-    expect(items.filter((i) => i.description === "SubOut")).toHaveLength(0);
+    const subs = items.filter((i) => i.description === "SubOut");
+    // A ocorrência paga de 20/10 desaparece; a de 20/09 (por pagar) fica.
+    expect(subs).toHaveLength(1);
+    expect(subs[0]?.date).toBe("2026-09-20");
   });
 });
