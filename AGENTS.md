@@ -15,3 +15,5 @@
 - Account balances are always derived (`initialBalance` + movements), never stored, so edits and deletions recalculate automatically.
 - All financial state is persisted through `src/finance/store.tsx` (localStorage, single `FinanceData` object) so a database/auth layer can replace only that module later.
 - Never seed sample or demo financial records; only non-monetary configuration defaults (e.g. category names) may be pre-created.
+- Data-shape changes go through the idempotent `migrate()` in `src/finance/store.tsx` (additive only, with a one-time raw backup key), so saved real data is never lost or reset.
+- Edits that touch money (movements, loans, repayments) go through store functions that validate and return an error string, so invalid states (over-repaid loans, broken links) are never saved.
