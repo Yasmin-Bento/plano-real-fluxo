@@ -356,7 +356,9 @@ function UpcomingCard({ month }: { month: string }) {
   // "em atraso" é sempre calculado contra a data real de hoje.
   const monthEnd = addDays(monthFirstDay(addMonths(month, 1)), -1);
   const currentMonth = currentMonthKey();
-  const items = upcomingPayments(data, today, monthEnd)
+  // Assinaturas em atraso: gerar ocorrências desde o mês anterior ao atual.
+  const subsFrom = monthFirstDay(addMonths(currentMonth, -1));
+  const items = upcomingPayments(data, today, monthEnd, subsFrom)
     .filter(
       (i) =>
         monthOf(i.date) === month ||
