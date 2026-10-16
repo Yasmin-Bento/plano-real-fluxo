@@ -11,3 +11,10 @@
 - [x] Backup v3 + integridade alargados (assinaturas, ocorrências duplicadas, metas, jarros negativos)
 - [ ] Relatórios: secção dedicada de assinaturas e metas (atualmente via Movimentações/Cartões)
 - [ ] Cloud/autenticação/espaços partilhados — fase futura, não ativar
+
+# Roadmap — Fase 4
+- [x] Menu lateral (expandir/recolher, gaveta no telemóvel)
+- [x] Dashboard visual (dinheiro agora, livre para gastar + cálculo, próximos pagamentos, previsões, metas, balanço real, donut por categoria com filtros)
+- [x] Saldo trazido do mês anterior derivado automaticamente; correções históricas propagam
+- [x] Integridade: continuidade mensal, saldo consolidado, faturas duplicadas, dupla reserva em jarros
+- [ ] Página de detalhe por meta/assinatura (hoje os links abrem Metas/Assinaturas)
