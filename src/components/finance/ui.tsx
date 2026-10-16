@@ -34,7 +34,9 @@ export function Panel({
   children,
   className,
   action,
+  id,
 }: {
+  id?: string | undefined;
   title?: string | undefined;
   description?: string | undefined;
   children: ReactNode;
@@ -43,8 +45,9 @@ export function Panel({
 }) {
   return (
     <section
+      id={id}
       className={cn(
-        "rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-soft)]",
+        "scroll-mt-20 rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-soft)]",
         className,
       )}
     >

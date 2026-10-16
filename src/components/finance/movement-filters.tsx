@@ -37,9 +37,9 @@ export const PRESET_LABELS: Record<PeriodPreset, string> = {
   custom: "Período personalizado",
 };
 
-export function useMovementFilter() {
+export function useMovementFilter(initial?: Partial<FilterState>) {
   const { today } = useFinance();
-  const [state, setState] = useState<FilterState>(emptyFilterState);
+  const [state, setState] = useState<FilterState>(() => ({ ...emptyFilterState(), ...initial }));
   const filter = useMemo<MovementFilter>(() => {
     const range =
       state.preset === "custom"

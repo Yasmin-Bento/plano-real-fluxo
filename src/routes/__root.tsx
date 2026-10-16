@@ -14,18 +14,8 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { FinanceProvider } from "../finance/store";
 import { Toaster } from "../components/ui/sonner";
-
-const NAV = [
-  { to: "/", label: "Dashboard" },
-  { to: "/planeamento", label: "Planeamento" },
-  { to: "/movimentacoes", label: "Movimentações" },
-  { to: "/a-receber", label: "A Receber" },
-  { to: "/cartoes", label: "Cartões" },
-  { to: "/assinaturas", label: "Assinaturas" },
-  { to: "/metas", label: "Metas" },
-  { to: "/relatorios", label: "Relatórios" },
-  { to: "/configuracoes", label: "Configurações" },
-] as const;
+import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
+import { AppSidebar } from "../components/app-sidebar";
 
 function NotFoundComponent() {
   return (
@@ -134,53 +124,26 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <FinanceProvider>
-        <div className="min-h-screen bg-background">
-          <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
-            <div className="mx-auto flex max-w-5xl items-center gap-4 px-4 py-3">
-              <Link to="/" className="font-display text-sm font-semibold tracking-tight">
-                Finanças
-              </Link>
-              <nav className="hidden flex-1 items-center gap-1 sm:flex">
-                {NAV.map((item) => (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    activeOptions={{ exact: item.to === "/" }}
-                    className="rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                    activeProps={{
-                      className: "bg-accent font-medium text-accent-foreground",
-                    }}
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </nav>
-            </div>
-          </header>
-
-          <main className="mx-auto max-w-5xl px-4 pb-28 pt-6 sm:pb-12">
-            {/* Required: nested routes render here. */}
-            <Outlet />
-          </main>
-
-          <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur sm:hidden">
-            <div className="grid grid-cols-9">
-              {NAV.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  activeOptions={{ exact: item.to === "/" }}
-                  className="px-0.5 py-3 text-center text-[10px] leading-tight text-muted-foreground"
-                  activeProps={{ className: "font-semibold text-primary" }}
-                >
-                  {item.label}
+        <SidebarProvider>
+          <div className="flex min-h-screen w-full bg-background">
+            <AppSidebar />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur">
+                <SidebarTrigger />
+                <Link to="/" className="font-display text-sm font-semibold tracking-tight">
+                  Finanças
                 </Link>
-              ))}
+              </header>
+              <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-12 pt-6">
+                {/* Required: nested routes render here. */}
+                <Outlet />
+              </main>
             </div>
-          </nav>
-        </div>
+          </div>
+        </SidebarProvider>
         <Toaster />
       </FinanceProvider>
     </QueryClientProvider>
   );
 }
+

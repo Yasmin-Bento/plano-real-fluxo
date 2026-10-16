@@ -1135,3 +1135,335 @@ export function savingsRecommendation(data: FinanceData, today: string): Savings
 
   return { unrestricted, obligations, nextIncomeDate, buffer, safeToSave, goals };
 }
+
+/* ======================================================================== */
+/* FASE 4 — continuidade mensal, consumo, próximos pagamentos, livre        */
+/* ======================================================================== */
+
+/**
+ * Continuidade mensal: o saldo inicial de um mês é SEMPRE derivado dos
+ * movimentos anteriores (nunca guardado). Por isso:
+ * - o saldo que sobra de um mês aparece automaticamente no mês seguinte;
+ * - corrigir um registo antigo recalcula todos os meses seguintes;
+ * - nenhuma receita artificial é criada na mudança de mês.
+ */
+export interface MonthCarryover {
+  month: string;
+  /** Saldo acessível trazido do mês anterior (= saldo final do mês anterior). */
+  carriedIn: number;
+  /** Entradas de caixa reais (receitas + devoluções recebidas). */
+  cashIn: number;
+  /** Saídas de caixa reais (despesas + empréstimos concedidos + faturas pagas). */
+  cashOut: number;
+  /** Resultado operacional do mês (receitas − despesas). */
+  operatingResult: number;
+  /** Saldo acessível no fim do mês. */
+  closing: number;
+  /** Reservado em jarros virtuais (parte do saldo, nunca dinheiro adicional). */
+  jarReserved: number;
+}
+
+export function monthCarryover(data: FinanceData, month: string): MonthCarryover {
+  const flow = monthFlow(data, month);
+  const start = monthFirstDay(month);
+  const end = monthFirstDay(addMonths(month, 1));
+  const inMonth = data.movements.filter((m) => m.date >= start && m.date < end);
+  const sum = (t: MovementType) =>
+    inMonth.filter((m) => m.type === t).reduce((s, m) => s + m.amount, 0);
+  return {
+    month,
+    carriedIn: flow.openingBalance,
+    cashIn: round2(sum("income") + sum("repayment")),
+    cashOut: round2(sum("expense") + sum("loan") + flow.cardPaid),
+    operatingResult: flow.balance,
+    closing: flow.closingBalance,
+    jarReserved: totalJarReserved(data),
+  };
+}
+
+/** Série de continuidade: cada mês abre exatamente com o fecho do anterior. */
+export function carryoverSeries(data: FinanceData, from: string, to: string): MonthCarryover[] {
+  const out: MonthCarryover[] = [];
+  let m = from;
+  let guard = 0;
+  while (compareMonths(m, to) <= 0 && guard < 600) {
+    out.push(monthCarryover(data, m));
+    m = addMonths(m, 1);
+    guard += 1;
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------ consumo ---- */
+
+export interface ConsumptionRow {
+  kind: "expense" | "card";
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  categoryId?: string | undefined;
+}
+
+/**
+ * Consumo real num intervalo (inclusivo em `from`, exclusivo em `to`):
+ * despesas normais + compras no cartão confirmadas (consumo na data da compra,
+ * valor total mesmo em prestações).
+ * NÃO entram: transferências internas, jarros, empréstimos/devoluções,
+ * pagamentos de faturas (liquidação) e assinaturas ainda não confirmadas.
+ * Assinaturas confirmadas já existem como despesa OU compra no cartão — nunca
+ * ambas —, pelo que não há dupla contagem.
+ */
+export function consumptionRows(data: FinanceData, from: string, to: string): ConsumptionRow[] {
+  const rows: ConsumptionRow[] = [];
+  for (const m of data.movements) {
+    if (m.type !== "expense") continue;
+    if (m.date < from || m.date >= to) continue;
+    rows.push({
+      kind: "expense",
+      id: m.id,
+      date: m.date,
+      description: m.description,
+      amount: m.amount,
+      categoryId: m.categoryId,
+    });
+  }
+  for (const p of data.cardPurchases ?? []) {
+    if (p.date < from || p.date >= to) continue;
+    rows.push({
+      kind: "card",
+      id: p.id,
+      date: p.date,
+      description: p.description,
+      amount: p.amount,
+      categoryId: p.categoryId,
+    });
+  }
+  return rows.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export interface ConsumptionSlice {
+  categoryId: string | undefined;
+  name: string;
+  total: number;
+  /** 0–100, sobre o consumo total do período. */
+  share: number;
+}
+
+export function consumptionByCategory(
+  data: FinanceData,
+  from: string,
+  to: string,
+): { total: number; slices: ConsumptionSlice[] } {
+  const rows = consumptionRows(data, from, to);
+  const total = round2(rows.reduce((s, r) => s + r.amount, 0));
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    const k = r.categoryId ?? "";
+    map.set(k, (map.get(k) ?? 0) + r.amount);
+  }
+  const slices = [...map.entries()]
+    .map(([k, value]) => ({
+      categoryId: k || undefined,
+      name: data.categories.find((c) => c.id === k)?.name ?? "Sem categoria",
+      total: round2(value),
+      share: total > 0 ? round2((value / total) * 100) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+  return { total, slices };
+}
+
+/* ------------------------------------------- próximos pagamentos --------- */
+
+export type UpcomingKind = "plan" | "card" | "subscription";
+export type UpcomingStatus = "atraso" | "hoje" | "semana" | "futuro";
+
+export interface UpcomingPayment {
+  key: string;
+  kind: UpcomingKind;
+  description: string;
+  /** Data de vencimento (ISO). */
+  date: string;
+  amount: number;
+  status: UpcomingStatus;
+  /** Conta de pagamento conhecida (quando aplicável). */
+  accountId?: string | undefined;
+  /** Identificadores para navegação. */
+  cardId?: string | undefined;
+  statementId?: string | undefined;
+  subscriptionId?: string | undefined;
+  /** Pago através de fatura de cartão (não é saída direta do banco). */
+  viaCard?: boolean | undefined;
+  note?: string | undefined;
+}
+
+function upcomingStatus(date: string, today: string): UpcomingStatus {
+  if (date < today) return "atraso";
+  if (date === today) return "hoje";
+  const limit = new Date(`${today}T00:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + 7);
+  return date <= limit.toISOString().slice(0, 10) ? "semana" : "futuro";
+}
+
+/**
+ * Obrigações futuras até `horizon` (ISO, inclusivo).
+ * Uma assinatura paga em cartão de crédito já confirmada entra na fatura e
+ * NUNCA aparece como pagamento bancário separado; enquanto não é confirmada
+ * aparece marcada como "no cartão" (ainda não está em nenhuma fatura).
+ */
+export function upcomingPayments(
+  data: FinanceData,
+  today: string,
+  horizon: string,
+): UpcomingPayment[] {
+  const out: UpcomingPayment[] = [];
+
+  // 1. Compromissos planeados ainda não realizados.
+  for (const key of Object.keys(data.plans)) {
+    const plan = data.plans[key];
+    if (!plan) continue;
+    for (const e of plan.expenses) {
+      if (e.movementId) continue;
+      const date = e.date ?? monthFirstDay(key);
+      if (date > horizon) continue;
+      out.push({
+        key: `plan:${key}:${e.id}`,
+        kind: "plan",
+        description: e.description,
+        date,
+        amount: e.amount,
+        status: upcomingStatus(date, today),
+      });
+    }
+  }
+
+  // 2. Faturas de cartão por liquidar (obrigação única por fatura).
+  for (const card of data.creditCards ?? []) {
+    for (const st of cardStatements(data, card, today)) {
+      if (st.remaining <= 0.005) continue;
+      if (st.dueDate > horizon) continue;
+      out.push({
+        key: `card:${st.id}`,
+        kind: "card",
+        description: `Fatura ${card.name}`,
+        date: st.dueDate,
+        amount: st.remaining,
+        status: upcomingStatus(st.dueDate, today),
+        accountId: card.accountId,
+        cardId: card.id,
+        statementId: st.id,
+      });
+    }
+  }
+
+  // 3. Assinaturas ainda não confirmadas (as confirmadas já são despesa ou
+  //    compra no cartão — e, no cartão, já estão dentro da fatura acima).
+  for (const occ of subscriptionOccurrences(data, today, horizon)) {
+    const sub = occ.subscription;
+    const viaCard = sub.paymentMethod === "credit_card";
+    out.push({
+      key: `sub:${occ.key}`,
+      kind: "subscription",
+      description: sub.name,
+      date: occ.date,
+      amount: occ.estimatedMain ?? 0,
+      status: upcomingStatus(occ.date, today),
+      accountId: sub.accountId,
+      cardId: sub.cardId,
+      subscriptionId: sub.id,
+      viaCard,
+      note: viaCard
+        ? "Vai para a fatura do cartão"
+        : occ.estimatedMain === null
+          ? "Sem taxa de câmbio — valor estimado indisponível"
+          : undefined,
+    });
+  }
+
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/* ------------------------------------------------ livre para gastar ------ */
+
+export interface FreeToSpendBreakdown {
+  /** Dinheiro acessível total (inclui o reservado). */
+  accessible: number;
+  /** Reservado em jarros virtuais de metas. */
+  jarReserved: number;
+  /** Almofada de segurança definida no plano do mês. */
+  buffer: number;
+  /** Obrigações até ao fim do período considerado (saídas de caixa). */
+  obligations: number;
+  /** Parte das obrigações que são faturas de cartão. */
+  cardObligations: number;
+  /** Parte das obrigações que são compromissos planeados. */
+  planObligations: number;
+  /** Parte das obrigações que são assinaturas fora do cartão. */
+  subscriptionObligations: number;
+  /** Disponível agora: dinheiro que já tem, sem contar receitas futuras. */
+  availableNow: number;
+  /** Disponível previsto: inclui receitas esperadas do período. */
+  availableForecast: number;
+  /** Receitas esperadas ainda por receber no período. */
+  expectedIncome: number;
+  /** Fim do período considerado (ISO). */
+  horizon: string;
+  /** 0–100: disponível agora sobre o dinheiro acessível (denominador claro). */
+  sharePercent: number;
+  shortfall: boolean;
+}
+
+/**
+ * "Livre para gastar": quanto pode gastar hoje sem comprometer o que vem aí.
+ * Dinheiro acessível − reservado em jarros − almofada − obrigações até ao fim
+ * do mês. Receitas futuras NUNCA entram em "disponível agora"; aparecem apenas
+ * no valor previsto. Faturas de cartão entram uma única vez (valor em falta),
+ * e assinaturas de cartão não são subtraídas outra vez.
+ */
+export function freeToSpendBreakdown(data: FinanceData, today: string): FreeToSpendBreakdown {
+  const month = monthOf(today);
+  const plan = getPlan(data, month);
+  const horizon = monthFirstDay(addMonths(month, 1));
+
+  const accessible = moneyNow(data).total;
+  const jarReserved = totalJarReserved(data);
+  const buffer = round2(plan.reserved);
+
+  const items = upcomingPayments(data, today, horizon);
+  const planObligations = round2(
+    items.filter((i) => i.kind === "plan").reduce((s, i) => s + i.amount, 0),
+  );
+  const cardObligations = round2(
+    items.filter((i) => i.kind === "card").reduce((s, i) => s + i.amount, 0),
+  );
+  // Assinaturas pagas no cartão não saem do banco agora: vão para a fatura.
+  const subscriptionObligations = round2(
+    items.filter((i) => i.kind === "subscription" && !i.viaCard).reduce((s, i) => s + i.amount, 0),
+  );
+  const obligations = round2(planObligations + cardObligations + subscriptionObligations);
+
+  const expectedIncome = round2(
+    plan.incomes
+      .filter((i) => !i.date || i.date >= today)
+      .reduce((s, i) => s + i.amount, 0),
+  );
+
+  const availableNow = round2(accessible - jarReserved - buffer - obligations);
+  const availableForecast = round2(availableNow + expectedIncome);
+  const base = round2(accessible - jarReserved);
+  return {
+    accessible,
+    jarReserved,
+    buffer,
+    obligations,
+    cardObligations,
+    planObligations,
+    subscriptionObligations,
+    availableNow,
+    availableForecast,
+    expectedIncome,
+    horizon,
+    sharePercent: base > 0 ? Math.max(0, Math.min(100, Math.round((availableNow / base) * 100))) : 0,
+    shortfall: availableNow < -0.005,
+  };
+}

@@ -128,6 +128,7 @@ function Metas() {
           return (
             <Panel
               key={g.id}
+              id={`meta-${g.id}`}
               title={g.name}
               action={
                 <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
