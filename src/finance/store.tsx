@@ -759,6 +759,228 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           return d;
         }),
 
+      // ------------------------------------------------ assinaturas ---------
+      addSubscription: (s) => {
+        const err = checkSubscription(s, data);
+        if (err) return err;
+        mutate((d) => {
+          d.subscriptions.push({ ...s, status: "active", id: uid(), createdAt: new Date().toISOString() });
+          return d;
+        });
+        return null;
+      },
+      updateSubscription: (id, s) => {
+        const err = checkSubscription(s, data);
+        if (err) return err;
+        if (!data.subscriptions.some((x) => x.id === id)) return "Assinatura não encontrada.";
+        mutate((d) => {
+          d.subscriptions = d.subscriptions.map((x) => (x.id === id ? { ...x, ...s } : x));
+          return d;
+        });
+        return null;
+      },
+      setSubscriptionStatus: (id, status) =>
+        mutate((d) => {
+          d.subscriptions = d.subscriptions.map((x) => (x.id === id ? { ...x, status } : x));
+          return d;
+        }),
+      removeSubscription: (id) => {
+        const used = data.subscriptionPayments.some((p) => p.subscriptionId === id);
+        mutate((d) => {
+          if (used) {
+            d.subscriptions = d.subscriptions.map((x) =>
+              x.id === id ? { ...x, status: "canceled" as const } : x,
+            );
+          } else {
+            d.subscriptions = d.subscriptions.filter((x) => x.id !== id);
+          }
+          return d;
+        });
+        return used ? "canceled" : "removed";
+      },
+      confirmSubscriptionPayment: (args) => {
+        const sub = data.subscriptions.find((s) => s.id === args.subscriptionId);
+        if (!sub) return "Assinatura não encontrada.";
+        if (!(args.amount > 0)) return "O valor pago tem de ser maior que zero.";
+        if (!args.date) return "Indique a data do pagamento.";
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(args.occurrenceDate)) return "Ocorrência inválida.";
+        // Nunca confirmar duas vezes a mesma ocorrência.
+        if (
+          data.subscriptionPayments.some(
+            (p) => p.subscriptionId === sub.id && p.occurrenceDate === args.occurrenceDate,
+          )
+        )
+          return "Esta ocorrência já foi confirmada.";
+        const isCard = sub.paymentMethod === "credit_card";
+        if (!isCard && (!sub.accountId || !data.accounts.some((a) => a.id === sub.accountId)))
+          return "A assinatura não tem uma conta de pagamento válida.";
+        if (isCard && (!sub.cardId || !data.creditCards.some((c) => c.id === sub.cardId)))
+          return "A assinatura não tem um cartão de crédito válido.";
+        if (
+          args.responsibility === "reimbursable" &&
+          (!args.personId || !data.people.some((p) => p.id === args.personId))
+        )
+          return "Escolha a pessoa que lhe vai reembolsar.";
+        const amount = round2(args.amount);
+        const amountMain = args.amountMain && args.amountMain > 0 ? round2(args.amountMain) : undefined;
+        const main = data.settings?.mainCurrency ?? "EUR";
+        mutate((d) => {
+          const label = `Assinatura — ${sub.name}`;
+          let movementId: string | undefined;
+          let cardPurchaseId: string | undefined;
+          let receivableId: string | undefined;
+          if (args.responsibility !== "other") {
+            if (isCard) {
+              const cp: CardPurchase = {
+                id: uid(),
+                cardId: sub.cardId as string,
+                description: label,
+                amount,
+                currency: sub.currency,
+                date: args.date,
+                categoryId: sub.categoryId,
+                installments: 1,
+                notes: args.notes,
+                createdAt: new Date().toISOString(),
+              };
+              d.cardPurchases.push(cp);
+              cardPurchaseId = cp.id;
+            } else {
+              const mov = addMovementInternal(d, {
+                type: "expense",
+                description: label,
+                // O movimento é sempre na moeda principal; o valor original fica no pagamento.
+                amount: amountMain ?? (sub.currency === main ? amount : 0),
+                date: args.date,
+                categoryId: sub.categoryId,
+                accountId: sub.accountId,
+                notes: args.notes,
+              });
+              movementId = mov.id;
+            }
+          }
+          if (args.responsibility === "reimbursable") {
+            const person = d.people.find((p) => p.id === args.personId);
+            const rec: Receivable = {
+              id: uid(),
+              person: person?.name ?? "",
+              personId: args.personId,
+              description: `Reembolso — ${sub.name}`,
+              amount: amountMain ?? amount,
+              date: args.date,
+              accountId: sub.accountId ?? d.accounts[0]?.id ?? "",
+              notes: args.notes,
+              createdAt: new Date().toISOString(),
+            };
+            d.receivables.push(rec);
+            receivableId = rec.id;
+          }
+          const payment: SubscriptionPayment = {
+            id: uid(),
+            subscriptionId: sub.id,
+            occurrenceDate: args.occurrenceDate,
+            date: args.date,
+            amount,
+            currency: sub.currency,
+            amountMain,
+            responsibility: args.responsibility,
+            movementId,
+            cardPurchaseId,
+            receivableId,
+            notes: args.notes,
+            createdAt: new Date().toISOString(),
+          };
+          d.subscriptionPayments.push(payment);
+          return d;
+        });
+        return null;
+      },
+      removeSubscriptionPayment: (id) => {
+        const p = data.subscriptionPayments.find((x) => x.id === id);
+        if (!p) return "Pagamento não encontrado.";
+        mutate((d) => {
+          if (p.movementId) d.movements = d.movements.filter((m) => m.id !== p.movementId);
+          if (p.cardPurchaseId)
+            d.cardPurchases = d.cardPurchases.filter((c) => c.id !== p.cardPurchaseId);
+          if (p.receivableId) {
+            // Só remove o A Receber se ainda não tiver devoluções registadas.
+            const hasRepayments = d.movements.some(
+              (m) => m.type === "repayment" && m.receivableId === p.receivableId,
+            );
+            if (!hasRepayments) d.receivables = d.receivables.filter((r) => r.id !== p.receivableId);
+          }
+          d.subscriptionPayments = d.subscriptionPayments.filter((x) => x.id !== id);
+          return d;
+        });
+        return null;
+      },
+
+      // ------------------------------------------------------ metas ---------
+      addGoal: (g) => {
+        const err = checkGoal(g, data);
+        if (err) return err;
+        mutate((d) => {
+          d.goals.push({ ...g, status: "active", id: uid(), createdAt: new Date().toISOString() });
+          return d;
+        });
+        return null;
+      },
+      updateGoal: (id, g) => {
+        const err = checkGoal(g, data);
+        if (err) return err;
+        if (!data.goals.some((x) => x.id === id)) return "Meta não encontrada.";
+        // Editar o objetivo nunca altera o que já está guardado no jarro.
+        mutate((d) => {
+          d.goals = d.goals.map((x) => (x.id === id ? { ...x, ...g } : x));
+          return d;
+        });
+        return null;
+      },
+      setGoalStatus: (id, status) =>
+        mutate((d) => {
+          d.goals = d.goals.map((x) => (x.id === id ? { ...x, status } : x));
+          return d;
+        }),
+      removeGoal: (id) => {
+        const goal = data.goals.find((g) => g.id === id);
+        if (!goal) return "Meta não encontrada.";
+        if (data.jarMovements.some((j) => j.goalId === id))
+          return "Esta meta já tem movimentos no jarro. Levante o saldo e mantenha o histórico.";
+        if (Math.abs(jarBalance(data, id)) > 0.005) return "O jarro ainda tem dinheiro reservado.";
+        mutate((d) => {
+          d.goals = d.goals.filter((x) => x.id !== id);
+          return d;
+        });
+        return null;
+      },
+      addJarMovement: (j) => {
+        const goal = data.goals.find((g) => g.id === j.goalId);
+        if (!goal) return "Meta não encontrada.";
+        if (!(j.amount > 0)) return "O valor tem de ser maior que zero.";
+        if (!j.date) return "Indique a data.";
+        if (!data.accounts.some((a) => a.id === j.accountId && !a.archived))
+          return "Escolha a conta onde o dinheiro está.";
+        const amount = round2(j.amount);
+        if (j.direction === "withdraw" && amount > jarBalance(data, j.goalId) + 0.005)
+          return "Não pode levantar mais do que o que está reservado neste jarro.";
+        mutate((d) => {
+          d.jarMovements.push({ ...j, amount, id: uid(), createdAt: new Date().toISOString() });
+          return d;
+        });
+        return null;
+      },
+      removeJarMovement: (id) =>
+        mutate((d) => {
+          d.jarMovements = d.jarMovements.filter((j) => j.id !== id);
+          return d;
+        }),
+
+      setRatesCache: (rates) =>
+        mutate((d) => {
+          d.settings = { ...(d.settings ?? {}), rates: { ...(d.settings?.rates ?? {}), ...rates } };
+          return d;
+        }),
+
       resetAll: () =>
         mutate(() => {
           const fresh = emptyData();
@@ -767,6 +989,39 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }),
     };
   }, [data, ready, mutate]);
+
+  // Atualiza taxas de referência quando em cache há mais de 12h (silencioso).
+  useEffect(() => {
+    if (!ready) return;
+    const main = data.settings?.mainCurrency ?? "EUR";
+    const rates = data.settings?.rates ?? {};
+    const targets = [
+      ...new Set(
+        (data.subscriptions ?? [])
+          .filter((s) => s.status === "active" && s.currency !== main && !s.manualRate)
+          .map((s) => s.currency),
+      ),
+    ];
+    const stale = targets.filter((t) => rateIsStale(rates[rateKey(main, t)]));
+    if (stale.length === 0) return;
+    let cancelled = false;
+    void fetchReferenceRates(main, stale).then((result) => {
+      if (!cancelled && result && Object.keys(result).length > 0) {
+        setData((prev) => ({
+          ...prev,
+          settings: {
+            ...(prev.settings ?? {}),
+            rates: { ...(prev.settings?.rates ?? {}), ...result },
+          },
+        }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Só corre quando o conjunto de moedas necessárias muda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, data.settings?.mainCurrency, (data.subscriptions ?? []).map((s) => s.currency).join(",")]);
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
 }
