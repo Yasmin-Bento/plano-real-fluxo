@@ -92,8 +92,8 @@ function Assinaturas() {
   const active = subs.filter((s) => s.status === "active");
   const viewMonth = month ?? today.slice(0, 7);
   const charges = subscriptionMonthCharges(data, viewMonth, today);
-  const payments = [...(data.subscriptionPayments ?? [])].sort((a, b) => b.date.localeCompare(a.date));
-  const subName = (id: string) => subs.find((s) => s.id === id)?.name ?? "Assinatura";
+  const unpaid = charges.filter((o) => o.status !== "paga");
+  const paid = charges.filter((o) => o.status === "paga");
 
   const monthlyTotal = round2(
     active.reduce((s, sub) => {
@@ -138,74 +138,6 @@ function Assinaturas() {
           />
         </Panel>
       ) : null}
-
-      <Panel
-        title="Cobranças do mês"
-        description="Cobranças previstas e pagas neste mês. Confirme cada pagamento quando acontecer — só aí é que o dinheiro sai."
-        action={
-          <div className="flex items-center gap-2 text-sm">
-            <button type="button" className={`${ghostBtn} h-8 px-2 text-xs`} aria-label="Mês anterior" onClick={() => setMonth(addMonths(viewMonth, -1))}>
-              ‹
-            </button>
-            <span className="min-w-[8rem] text-center font-medium">{formatMonth(viewMonth)}</span>
-            <button type="button" className={`${ghostBtn} h-8 px-2 text-xs`} aria-label="Mês seguinte" onClick={() => setMonth(addMonths(viewMonth, 1))}>
-              ›
-            </button>
-          </div>
-        }
-      >
-        {charges.length === 0 ? (
-          <EmptyState>Sem cobranças neste mês.</EmptyState>
-        ) : (
-          <ul className="divide-y divide-border/60">
-            {charges.map((o) => (
-              <li key={o.key} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">
-                    {o.subscription?.name ?? "Assinatura"}{" "}
-                    <span
-                      className={`ml-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                        o.status === "paga"
-                          ? "border-primary/40 text-primary"
-                          : o.status === "vencida"
-                            ? "border-destructive/40 text-destructive"
-                            : "border-border text-muted-foreground"
-                      }`}
-                    >
-                      {o.status === "paga" ? "Paga" : o.status === "vencida" ? "Vencida" : "Pendente"}
-                    </span>
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Vence a {formatDate(o.date)}
-                    {o.payment ? ` · paga em ${formatDate(o.payment.date)}` : ""}
-                    {o.subscription ? ` · ${SUBSCRIPTION_METHOD_LABELS[o.subscription.paymentMethod]}` : ""}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold tabular-nums">{formatMoney(o.amount, o.currency)}</p>
-                  {o.estimatedMain !== null && o.currency !== main ? (
-                    <p className="text-xs text-muted-foreground">
-                      ≈ {formatEUR(o.estimatedMain)} ({o.estimateSource})
-                    </p>
-                  ) : null}
-                  {o.estimatedMain === null && o.currency !== main ? (
-                    <p className="text-xs text-muted-foreground">Sem taxa de câmbio disponível</p>
-                  ) : null}
-                </div>
-                {o.status !== "paga" && o.subscription ? (
-                  <button
-                    type="button"
-                    className={`${ghostBtn} h-8 px-3 text-xs`}
-                    onClick={() => setConfirming({ sub: o.subscription!, date: o.date })}
-                  >
-                    Confirmar pagamento
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
 
       <Panel title="As suas assinaturas">
         {subs.length === 0 ? (
@@ -288,32 +220,124 @@ function Assinaturas() {
         )}
       </Panel>
 
-      {payments.length > 0 ? (
-        <Panel title="Pagamentos confirmados" description="Histórico de ocorrências já pagas.">
-          <ul className="divide-y divide-border/60">
-            {payments.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{subName(p.subscriptionId)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Pago em {formatDate(p.date)} · {COST_RESPONSIBILITY_LABELS[p.responsibility]}
-                    {p.receivableId ? " · reembolso em A Receber" : ""}
-                  </p>
-                </div>
-                <p className="text-sm font-semibold tabular-nums">
-                  {formatMoney(p.amount, p.currency)}
-                  {p.amountMain ? (
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">
-                      ({formatEUR(p.amountMain)})
-                    </span>
-                  ) : null}
-                </p>
-                <UndoPaymentButton paymentId={p.id} />
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      ) : null}
+      <div>
+        <div className="mb-3 flex items-center justify-center gap-2 text-sm">
+          <button
+            type="button"
+            className={`${ghostBtn} h-8 px-2 text-xs`}
+            aria-label="Mês anterior"
+            onClick={() => setMonth(addMonths(viewMonth, -1))}
+          >
+            ‹
+          </button>
+          <span className="min-w-[8rem] text-center font-medium">{formatMonth(viewMonth)}</span>
+          <button
+            type="button"
+            className={`${ghostBtn} h-8 px-2 text-xs`}
+            aria-label="Mês seguinte"
+            onClick={() => setMonth(addMonths(viewMonth, 1))}
+          >
+            ›
+          </button>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Panel
+            title="Cobranças do mês"
+            description="Cobranças por pagar neste mês. Confirme cada pagamento quando acontecer — só aí é que o dinheiro sai."
+          >
+            {unpaid.length === 0 ? (
+              <EmptyState>Sem cobranças por pagar neste mês.</EmptyState>
+            ) : (
+              <ul className="divide-y divide-border/60">
+                {unpaid.map((o) => (
+                  <li key={o.key} className="flex flex-wrap items-center gap-3 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">
+                        {o.subscription?.name ?? "Assinatura"}{" "}
+                        <span
+                          className={`ml-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                            o.status === "vencida"
+                              ? "border-destructive/40 text-destructive"
+                              : "border-border text-muted-foreground"
+                          }`}
+                        >
+                          {o.status === "vencida" ? "Vencida" : "Pendente"}
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Vence a {formatDate(o.date)}
+                        {o.subscription ? ` · ${SUBSCRIPTION_METHOD_LABELS[o.subscription.paymentMethod]}` : ""}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm font-semibold tabular-nums">{formatMoney(o.amount, o.currency)}</p>
+                      {o.estimatedMain !== null && o.currency !== main ? (
+                        <p className="text-xs text-muted-foreground">
+                          ≈ {formatEUR(o.estimatedMain)} ({o.estimateSource})
+                        </p>
+                      ) : null}
+                      {o.estimatedMain === null && o.currency !== main ? (
+                        <p className="text-xs text-muted-foreground">Sem taxa de câmbio disponível</p>
+                      ) : null}
+                    </div>
+                    {o.subscription ? (
+                      <button
+                        type="button"
+                        className={`${ghostBtn} h-8 px-3 text-xs`}
+                        onClick={() => setConfirming({ sub: o.subscription!, date: o.date })}
+                      >
+                        Confirmar pagamento
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+
+          <Panel
+            title="Pagamentos confirmados"
+            description="Pagamentos confirmados de cobranças deste mês (mês da cobrança, não do pagamento)."
+          >
+            {paid.length === 0 ? (
+              <EmptyState>Sem pagamentos confirmados neste mês.</EmptyState>
+            ) : (
+              <ul className="divide-y divide-border/60">
+                {paid.map((o) => (
+                  <li key={o.key} className="flex flex-wrap items-center gap-3 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">
+                        {o.subscription?.name ?? "Assinatura"}{" "}
+                        <span className="ml-1 rounded-full border border-primary/40 px-2 py-0.5 text-[10px] font-medium text-primary">
+                          Paga
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Vencia a {formatDate(o.date)}
+                        {o.payment ? ` · paga em ${formatDate(o.payment.date)}` : ""}
+                        {o.payment ? ` · ${COST_RESPONSIBILITY_LABELS[o.payment.responsibility]}` : ""}
+                        {o.payment?.receivableId ? " · reembolso em A Receber" : ""}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm font-semibold tabular-nums">{formatMoney(o.amount, o.currency)}</p>
+                      {o.estimatedMain !== null && o.currency !== main ? (
+                        <p className="text-xs text-muted-foreground">
+                          {o.payment?.amountMain ? "" : "≈ "}
+                          {formatEUR(o.estimatedMain)}
+                          {o.estimateSource ? ` (${o.estimateSource})` : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                    {o.payment ? <UndoPaymentButton paymentId={o.payment.id} /> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+      </div>
 
       <ConfirmPaymentDialog target={confirming} onClose={() => setConfirming(null)} />
       <ConfirmDelete
