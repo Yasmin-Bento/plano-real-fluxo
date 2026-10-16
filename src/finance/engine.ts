@@ -16,6 +16,7 @@ import type {
   Person,
   Receivable,
   Subscription,
+  SubscriptionPayment,
 } from "./types";
 import { emptyPlan } from "./types";
 
