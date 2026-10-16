@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   CreditCard,
+  FileBarChart,
   LayoutDashboard,
   ListChecks,
   Repeat,
@@ -31,6 +32,7 @@ const ITEMS = [
   { to: "/cartoes", label: "Cartões de Crédito", icon: CreditCard, exact: false },
   { to: "/assinaturas", label: "Assinaturas", icon: Repeat, exact: false },
   { to: "/metas", label: "Metas", icon: Target, exact: false },
+  { to: "/relatorios", label: "Relatórios", icon: FileBarChart, exact: false },
 ] as const;
 
 export function AppSidebar() {
