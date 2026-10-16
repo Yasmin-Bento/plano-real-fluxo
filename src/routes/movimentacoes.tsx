@@ -160,7 +160,7 @@ function Movimentacoes() {
         categoryId: categoryId || undefined,
         installments: cardN,
         notes: notes.trim() || undefined,
-      });
+      }, {});
       if (res.error) {
         toast.error(res.error);
         return;
