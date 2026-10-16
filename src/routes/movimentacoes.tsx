@@ -370,6 +370,36 @@ function Movimentacoes() {
               dinheiro que tem.
             </p>
           ) : null}
+          {isCardExpense ? (
+            <div className="mt-3 space-y-2">
+              <p className="text-xs text-muted-foreground">
+                A compra conta como consumo na data da compra e aumenta a dívida do cartão; não
+                sai dinheiro da conta até pagar a fatura.
+              </p>
+              {selectedCard && cardSchedule.length > 0 ? (
+                <div className="rounded-lg bg-muted/50 p-3 text-xs">
+                  <p className="mb-1 font-medium">Distribuição pelas faturas</p>
+                  <ul className="space-y-0.5">
+                    {cardSchedule.slice(0, 12).map((s) => (
+                      <li key={s.index} className="flex justify-between">
+                        <span>
+                          {s.count > 1 ? `${s.index}/${s.count} · ` : ""}Fatura{" "}
+                          {formatMonth(s.statementMonth)} (vence{" "}
+                          {formatDate(statementDates(selectedCard, s.statementMonth).dueDate)})
+                        </span>
+                        <span className="tabular-nums">
+                          {formatMoney(s.amount, selectedCard.currency)}
+                        </span>
+                      </li>
+                    ))}
+                    {cardSchedule.length > 12 ? (
+                      <li>… mais {cardSchedule.length - 12} prestações</li>
+                    ) : null}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {type === "loan" || type === "repayment" ? (
             <p className="mt-3 text-xs text-muted-foreground">
               Para empréstimos e devoluções com acompanhamento por pessoa, use a página A
