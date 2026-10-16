@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AssinaturasRouteImport } from './routes/assinaturas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as MovimentacoesRouteImport } from './routes/movimentacoes'
 import { Route as PlaneamentoRouteImport } from './routes/planeamento'
@@ -22,6 +23,11 @@ import { Route as CartoesCardIdRouteImport } from './routes/cartoes.$cardId'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AssinaturasRoute = AssinaturasRouteImport.update({
+  id: '/assinaturas',
+  path: '/assinaturas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -67,6 +73,7 @@ const CartoesCardIdRoute = CartoesCardIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/assinaturas': typeof AssinaturasRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
@@ -78,6 +85,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/assinaturas': typeof AssinaturasRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
@@ -90,6 +98,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/assinaturas': typeof AssinaturasRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/planeamento': typeof PlaneamentoRoute
@@ -103,6 +112,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/assinaturas'
     | '/configuracoes'
     | '/movimentacoes'
     | '/planeamento'
@@ -114,6 +124,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/assinaturas'
     | '/configuracoes'
     | '/movimentacoes'
     | '/planeamento'
@@ -125,6 +136,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/assinaturas'
     | '/configuracoes'
     | '/movimentacoes'
     | '/planeamento'
@@ -137,6 +149,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AssinaturasRoute: typeof AssinaturasRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   MovimentacoesRoute: typeof MovimentacoesRoute
   PlaneamentoRoute: typeof PlaneamentoRoute
@@ -154,6 +167,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/assinaturas': {
+      id: '/assinaturas'
+      path: '/assinaturas'
+      fullPath: '/assinaturas'
+      preLoaderRoute: typeof AssinaturasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -217,6 +237,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AssinaturasRoute: AssinaturasRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   MovimentacoesRoute: MovimentacoesRoute,
   PlaneamentoRoute: PlaneamentoRoute,

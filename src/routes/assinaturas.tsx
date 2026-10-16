@@ -77,7 +77,7 @@ const emptyForm = (main: string): SubForm => ({
 });
 
 function Assinaturas() {
-  const { data, ready, today } = useFinance();
+  const { data, ready, today, setSubscriptionStatus, removeSubscription } = useFinance();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Subscription | null>(null);
   const [confirming, setConfirming] = useState<{ sub: Subscription; date: string } | null>(null);
@@ -227,7 +227,10 @@ function Assinaturas() {
                       <button
                         type="button"
                         className="text-muted-foreground underline"
-                        onClick={() => useFinanceAction("pause", s.id)}
+                        onClick={() => {
+                          setSubscriptionStatus(s.id, "paused");
+                          toast.success("Assinatura em pausa.");
+                        }}
                       >
                         Pausar
                       </button>
@@ -235,7 +238,10 @@ function Assinaturas() {
                       <button
                         type="button"
                         className="text-primary underline"
-                        onClick={() => useFinanceAction("resume", s.id)}
+                        onClick={() => {
+                          setSubscriptionStatus(s.id, "active");
+                          toast.success("Assinatura retomada.");
+                        }}
                       >
                         Retomar
                       </button>
@@ -290,7 +296,6 @@ function Assinaturas() {
         description="Se já tiver pagamentos confirmados, a assinatura fica cancelada e o histórico é mantido. Caso contrário, é eliminada."
         onConfirm={() => {
           if (deleting) {
-            const { removeSubscription } = useFinanceRef();
             const result = removeSubscription(deleting.id);
             toast.success(result === "canceled" ? "Assinatura cancelada (histórico mantido)." : "Assinatura eliminada.");
           }
@@ -299,17 +304,6 @@ function Assinaturas() {
       />
     </div>
   );
-}
-
-/* Pequenos auxiliares para aceder às ações da store dentro de handlers. */
-import { useFinance as useFinanceHook } from "@/finance/store";
-let financeRef: ReturnType<typeof useFinanceHook> | null = null;
-function useFinanceRef() {
-  return financeRef as ReturnType<typeof useFinanceHook>;
-}
-function useFinanceAction(kind: "pause" | "resume", id: string) {
-  financeRef?.setSubscriptionStatus(id, kind === "pause" ? "paused" : "active");
-  toast.success(kind === "pause" ? "Assinatura em pausa." : "Assinatura retomada.");
 }
 
 function UndoPaymentButton({ paymentId }: { paymentId: string }) {
@@ -363,9 +357,7 @@ function addDaysISO(iso: string, days: number): string {
 /* ----------------------------------------------------------- formulário --- */
 
 function SubscriptionForm({ initial, onDone }: { initial: Subscription | null; onDone: () => void }) {
-  const finance = useFinance();
-  financeRef = finance;
-  const { data, addSubscription, updateSubscription } = finance;
+  const { data, addSubscription, updateSubscription } = useFinance();
   const main = mainCurrency(data);
   const [f, setF] = useState<SubForm>(() =>
     initial
