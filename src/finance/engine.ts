@@ -9,11 +9,13 @@ import type {
   CardPurchase,
   CreditCard,
   FinanceData,
+  Goal,
   MonthPlan,
   Movement,
   MovementType,
   Person,
   Receivable,
+  Subscription,
 } from "./types";
 import { emptyPlan } from "./types";
 
