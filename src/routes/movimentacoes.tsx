@@ -1,7 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { accountsWithBalances, filterMovements, movementTotals } from "@/finance/engine";
+import {
+  accountsWithBalances,
+  cardActivityTotals,
+  filterCardActivity,
+  filterMovements,
+  movementTotals,
+} from "@/finance/engine";
 import { EditMovementDialog, ConfirmDelete } from "@/components/finance/dialogs";
 import { MovementFilterBar, useMovementFilter } from "@/components/finance/movement-filters";
 import { useNavigate } from "@tanstack/react-router";
@@ -57,6 +63,7 @@ function Movimentacoes() {
   const [fromAccountId, setFromAccountId] = useState("");
   const [toAccountId, setToAccountId] = useState("");
   const [notes, setNotes] = useState("");
+  const [showCards, setShowCards] = useState(false);
 
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
 
@@ -64,6 +71,9 @@ function Movimentacoes() {
   const categories = data.categories.filter((c) => !c.archived);
   const movements = filterMovements(data, filter);
   const totals = movementTotals(movements);
+  const hasCards = (data.creditCards ?? []).length > 0;
+  const cardRows = showCards && hasCards ? filterCardActivity(data, filter) : [];
+  const cardTotals = cardActivityTotals(cardRows);
   const categoryName = (id?: string) => data.categories.find((c) => c.id === id)?.name;
   const openEdit = (m: Movement) => {
     // Empréstimos ligados a A Receber editam-se no perfil da pessoa (mantém tudo sincronizado).
@@ -265,6 +275,16 @@ function Movimentacoes() {
 
       <Panel title="Filtros">
         <MovementFilterBar state={fState} setState={setFState} reset={reset} />
+        {hasCards ? (
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showCards}
+              onChange={(e) => setShowCards(e.target.checked)}
+            />
+            Incluir atividade de cartões de crédito (compras e pagamentos de faturas)
+          </label>
+        ) : null}
       </Panel>
 
       <Panel title="Resultado dos filtros">
@@ -282,6 +302,12 @@ function Movimentacoes() {
             Não contam como entradas/saídas: empréstimos concedidos {formatEUR(totals.loansOut)} ·
             devoluções recebidas {formatEUR(totals.repaymentsIn)} · transferências internas{" "}
             {formatEUR(totals.transfers)}.
+          </p>
+        ) : null}
+        {showCards && cardTotals.count > 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Cartões de crédito: compras (consumo na data da compra) {formatEUR(cardTotals.spending)} ·
+            pagamentos de faturas (liquidação de dívida, não é novo consumo) {formatEUR(cardTotals.paid)}.
           </p>
         ) : null}
       </Panel>
@@ -329,6 +355,46 @@ function Movimentacoes() {
             })}
           </ul>
         )}
+        {showCards && cardRows.length > 0 ? (
+          <>
+            <p className="mt-4 border-t border-border pt-3 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Cartões de crédito
+            </p>
+            <ul className="divide-y divide-border/60">
+              {cardRows.map((r) => (
+                <li key={`${r.kind}-${r.id}`} className="flex items-start gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{r.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(r.date)} ·{" "}
+                      {r.kind === "purchase" ? "Compra no cartão" : "Pagamento de fatura"} ·{" "}
+                      {r.cardName}
+                      {r.categoryId ? ` · ${categoryName(r.categoryId) ?? ""}` : ""}
+                    </p>
+                    {r.notes ? <p className="text-xs text-muted-foreground/80">{r.notes}</p> : null}
+                  </div>
+                  <div className="shrink-0 space-y-1 text-right">
+                    <Money
+                      value={-r.amount}
+                      tone="negative"
+                      signed
+                      className="text-sm font-semibold"
+                    />
+                    <div className="flex justify-end text-[11px]">
+                      <Link
+                        to="/cartoes/$cardId"
+                        params={{ cardId: r.cardId }}
+                        className="text-primary underline"
+                      >
+                        Ver no cartão
+                      </Link>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </Panel>
 
       <EditMovementDialog movement={editing} onClose={() => setEditing(null)} />

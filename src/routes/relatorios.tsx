@@ -3,6 +3,8 @@ import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import {
   RECEIVABLE_STATUS_LABELS,
+  cardActivityTotals,
+  filterCardActivity,
   filterLoans,
   filterMovements,
   loanTotals,
@@ -72,9 +74,28 @@ function Relatorios() {
 function MovementsReport() {
   const { data } = useFinance();
   const { state, setState, filter, reset } = useMovementFilter();
+  const [withCards, setWithCards] = useState(false);
   const movs = filterMovements(data, filter);
   const totals = movementTotals(movs);
   const byCat = spendingByCategory(data, movs);
+  const hasCards = (data.creditCards ?? []).length > 0;
+  const cardRows = withCards && hasCards ? filterCardActivity(data, filter) : [];
+  const cardTotals = cardActivityTotals(cardRows);
+  const cardByCat = (() => {
+    const map = new Map<string, number>();
+    for (const r of cardRows) {
+      if (r.kind !== "purchase") continue;
+      const k = r.categoryId ?? "";
+      map.set(k, (map.get(k) ?? 0) + r.amount);
+    }
+    return [...map.entries()]
+      .map(([k, total]) => ({
+        key: k || "none",
+        name: data.categories.find((c) => c.id === k)?.name ?? "Sem categoria",
+        total,
+      }))
+      .sort((a, b) => b.total - a.total);
+  })();
   const acc = (id?: string) => data.accounts.find((a) => a.id === id)?.name ?? "";
   const cat = (id?: string) => data.categories.find((c) => c.id === id)?.name ?? "";
   const accountCol = (m: (typeof movs)[number]) =>
@@ -86,7 +107,18 @@ function MovementsReport() {
     downloadCSV(
       `movimentacoes-${stamp}.csv`,
       ["Data", "Tipo", "Descrição", "Categoria", "Conta", "Valor (€)", "Notas"],
-      movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), csvNumber(m.amount), m.notes ?? ""]),
+      [
+        ...movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), csvNumber(m.amount), m.notes ?? ""]),
+        ...cardRows.map((r) => [
+          formatDate(r.date),
+          r.kind === "purchase" ? "Compra no cartão (consumo)" : "Pagamento de fatura (liquidação)",
+          r.description,
+          r.kind === "purchase" ? cat(r.categoryId) : "",
+          r.cardName,
+          csvNumber(r.amount),
+          r.notes ?? "",
+        ]),
+      ],
     );
   const toPDF = () =>
     exportPDF({
@@ -101,13 +133,32 @@ function MovementsReport() {
         ["Empréstimos concedidos (não são despesa)", formatEUR(totals.loansOut)],
         ["Devoluções recebidas (não são receita)", formatEUR(totals.repaymentsIn)],
         ["Transferências internas", formatEUR(totals.transfers)],
+        ...(withCards
+          ? ([
+              ["Compras no cartão (consumo na data da compra)", formatEUR(cardTotals.spending)],
+              ["Pagamentos de faturas (liquidação de dívida)", formatEUR(cardTotals.paid)],
+            ] as [string, string][])
+          : []),
       ],
       tables: [
         { title: "Despesas por categoria", head: ["Categoria", "Total"], body: byCat.map((c) => [c.name, formatEUR(c.total)]), right: [1] },
+        ...(withCards && cardByCat.length > 0
+          ? [{ title: "Compras no cartão por categoria", head: ["Categoria", "Total"], body: cardByCat.map((c) => [c.name, formatEUR(c.total)]), right: [1] }]
+          : []),
         {
           title: "Movimentos",
           head: ["Data", "Tipo", "Descrição", "Categoria", "Conta", "Valor"],
-          body: movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), formatEUR(m.amount)]),
+          body: [
+            ...movs.map((m) => [formatDate(m.date), MOVEMENT_TYPE_LABELS[m.type], m.description, cat(m.categoryId), accountCol(m), formatEUR(m.amount)]),
+            ...cardRows.map((r) => [
+              formatDate(r.date),
+              r.kind === "purchase" ? "Compra no cartão" : "Pagamento de fatura",
+              r.description,
+              r.kind === "purchase" ? cat(r.categoryId) : "",
+              r.cardName,
+              formatEUR(r.amount),
+            ]),
+          ],
           right: [5],
         },
       ],
@@ -117,6 +168,12 @@ function MovementsReport() {
     <>
       <Panel title="Filtros">
         <MovementFilterBar state={state} setState={setState} reset={reset} />
+        {hasCards ? (
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={withCards} onChange={(e) => setWithCards(e.target.checked)} />
+            Incluir atividade de cartões de crédito (compras e pagamentos de faturas)
+          </label>
+        ) : null}
       </Panel>
       <Panel
         title="Resumo"
@@ -132,6 +189,12 @@ function MovementsReport() {
           Empréstimos ({formatEUR(totals.loansOut)}), devoluções ({formatEUR(totals.repaymentsIn)}) e
           transferências internas ({formatEUR(totals.transfers)}) não contam como entradas nem saídas.
         </p>
+        {withCards && cardTotals.count > 0 ? (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Stat label="Compras no cartão (consumo)" value={cardTotals.spending} tone="negative" />
+            <Stat label="Pagamentos de faturas (liquidação)" value={cardTotals.paid} tone="neutral" />
+          </div>
+        ) : null}
       </Panel>
       <Panel title="Despesas por categoria">
         {byCat.length === 0 ? (
@@ -152,8 +215,22 @@ function MovementsReport() {
           </table>
         )}
       </Panel>
+      {withCards && cardByCat.length > 0 ? (
+        <Panel title="Compras no cartão por categoria">
+          <table className="w-full text-sm">
+            <tbody>
+              {cardByCat.map((c) => (
+                <tr key={c.key} className="border-b border-border/60 last:border-0">
+                  <td className="py-2">{c.name}</td>
+                  <td className="py-2 text-right tabular-nums">{formatEUR(c.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      ) : null}
       <Panel title="Movimentos">
-        {movs.length === 0 ? (
+        {movs.length === 0 && cardRows.length === 0 ? (
           <EmptyState>Nenhum movimento corresponde.</EmptyState>
         ) : (
           <div className="overflow-x-auto">
@@ -177,6 +254,16 @@ function MovementsReport() {
                     <td className="py-2">{cat(m.categoryId)}</td>
                     <td className="py-2">{accountCol(m)}</td>
                     <td className="py-2 text-right tabular-nums">{formatEUR(m.amount)}</td>
+                  </tr>
+                ))}
+                {cardRows.map((r) => (
+                  <tr key={`${r.kind}-${r.id}`} className="border-t border-border/60 text-muted-foreground">
+                    <td className="py-2 whitespace-nowrap">{formatDate(r.date)}</td>
+                    <td className="py-2">{r.kind === "purchase" ? "Compra no cartão" : "Pagamento de fatura"}</td>
+                    <td className="py-2">{r.description}</td>
+                    <td className="py-2">{r.kind === "purchase" ? cat(r.categoryId) : ""}</td>
+                    <td className="py-2">{r.cardName}</td>
+                    <td className="py-2 text-right tabular-nums">{formatEUR(r.amount)}</td>
                   </tr>
                 ))}
               </tbody>

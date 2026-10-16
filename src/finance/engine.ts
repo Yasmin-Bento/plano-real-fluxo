@@ -9,11 +9,13 @@ import type {
   CardPurchase,
   CreditCard,
   FinanceData,
+  Goal,
   MonthPlan,
   Movement,
   MovementType,
   Person,
   Receivable,
+  Subscription,
 } from "./types";
 import { emptyPlan } from "./types";
 
@@ -268,6 +270,8 @@ export interface PlanSummary {
   pendingCommitments: number;
   /** Parte dos compromissos que vem de faturas de cartão (uma por fatura). */
   cardStatementsDue: number;
+  /** Previsão de assinaturas do mês (ocorrências ainda não confirmadas), na moeda principal. */
+  subscriptionForecast: number;
   reserved: number;
   personalBudget: number;
   expectedEndingPosition: number;
@@ -311,12 +315,16 @@ export function planSummary(
     0,
   );
   const cardDueRemaining = cardDue.reduce((s, st) => s + st.remaining, 0);
+  // Assinaturas: ocorrências ainda não confirmadas do mês (as confirmadas já são
+  // movimentos reais ou compras no cartão — nunca contam duas vezes).
+  const subForecast = subscriptionForecastForMonth(data, month);
   const plannedCommitments = round2(
-    plan.expenses.reduce((s, e) => s + e.amount, 0) + cardDueTotal,
+    plan.expenses.reduce((s, e) => s + e.amount, 0) + cardDueTotal + subForecast,
   );
   const pendingCommitments = round2(
     plan.expenses.filter((e) => !e.movementId).reduce((s, e) => s + e.amount, 0) +
-      cardDueRemaining,
+      cardDueRemaining +
+      subForecast,
   );
   const openingPosition = expectedOpeningPosition(data, month, currentMonth, depth);
   const reserved = round2(plan.reserved);
@@ -334,6 +342,7 @@ export function planSummary(
     plannedCommitments,
     pendingCommitments,
     cardStatementsDue: round2(cardDueTotal),
+    subscriptionForecast: subForecast,
     reserved,
     personalBudget,
     expectedEndingPosition,
@@ -763,4 +772,362 @@ export function validateCardData(data: FinanceData): string | null {
     }
   }
   return null;
+}
+
+/* -------------------------------------------------------- moedas ---------- */
+
+/** Moeda principal da app (definição do utilizador; EUR por omissão). */
+export function mainCurrency(data: FinanceData): string {
+  return data.settings?.mainCurrency ?? "EUR";
+}
+
+/**
+ * Converte `amount` de `from` para a moeda principal.
+ * Hierarquia: taxa manual da assinatura > taxa de referência em cache > null.
+ * NUNCA reescreve registos; devolve null quando não há taxa disponível.
+ */
+export function convertToMain(
+  data: FinanceData,
+  amount: number,
+  from: string,
+  manualRate?: number | undefined,
+): { value: number; source: string } | null {
+  const to = mainCurrency(data);
+  if (from === to) return { value: round2(amount), source: "mesma moeda" };
+  if (manualRate && manualRate > 0)
+    return { value: round2(amount * manualRate), source: "taxa manual" };
+  const rates = data.settings?.rates ?? {};
+  const direct = rates[`${from}_${to}`];
+  if (direct && direct.rate > 0)
+    return { value: round2(amount * direct.rate), source: direct.source };
+  const inverse = rates[`${to}_${from}`];
+  if (inverse && inverse.rate > 0)
+    return { value: round2(amount / inverse.rate), source: inverse.source };
+  return null;
+}
+
+/* ------------------------------------------------------ assinaturas ------- */
+
+const FREQ_STEP: Record<Subscription["frequency"], number> = {
+  monthly: 1,
+  quarterly: 3,
+  yearly: 12,
+};
+
+/**
+ * Datas de cobrança de uma assinatura dentro de [from, to] (ISO, inclusivo).
+ * Mensal: dia de cobrança em cada mês; trimestral/anual: de N em N meses a
+ * partir do mês de início. Respeita startDate, endDate e estado.
+ */
+export function subscriptionChargeDates(
+  sub: Subscription,
+  from: string,
+  to: string,
+): string[] {
+  if (sub.status !== "active") return [];
+  const step = FREQ_STEP[sub.frequency];
+  const startMonth = monthOf(sub.startDate);
+  const endMonth = monthOf(sub.endDate && sub.endDate < to ? sub.endDate : to);
+  const out: string[] = [];
+  let m = startMonth;
+  while (compareMonths(m, endMonth) <= 0) {
+    const date = clampedDate(m, sub.billingDay);
+    if (date >= sub.startDate && (!sub.endDate || date <= sub.endDate) && date >= from && date <= to)
+      out.push(date);
+    m = addMonths(m, step);
+  }
+  return out;
+}
+
+export interface SubscriptionOccurrence {
+  /** Chave estável: `${subscriptionId}:${occurrenceDate}` — evita duplicados. */
+  key: string;
+  subscription: Subscription;
+  date: string;
+  /** Estimativa na moeda principal (null se não houver taxa). */
+  estimatedMain: number | null;
+  estimateSource: string | null;
+}
+
+/** Ocorrências previstas (ainda não confirmadas) num intervalo. */
+export function subscriptionOccurrences(
+  data: FinanceData,
+  from: string,
+  to: string,
+): SubscriptionOccurrence[] {
+  const confirmed = new Set(
+    (data.subscriptionPayments ?? []).map((p) => `${p.subscriptionId}:${p.occurrenceDate}`),
+  );
+  const out: SubscriptionOccurrence[] = [];
+  for (const sub of data.subscriptions ?? []) {
+    for (const date of subscriptionChargeDates(sub, from, to)) {
+      const key = `${sub.id}:${date}`;
+      if (confirmed.has(key)) continue;
+      const conv = convertToMain(data, sub.amount, sub.currency, sub.manualRate);
+      out.push({
+        key,
+        subscription: sub,
+        date,
+        estimatedMain: conv?.value ?? null,
+        estimateSource: conv?.source ?? null,
+      });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Custo mensal equivalente (só para análise; trimestral/anual divididos). */
+export function subscriptionMonthlyEquivalent(sub: Subscription): number {
+  const n = sub.frequency === "monthly" ? 1 : sub.frequency === "quarterly" ? 3 : 12;
+  return round2(sub.amount / n);
+}
+
+export function subscriptionAnnualEquivalent(sub: Subscription): number {
+  const n = sub.frequency === "monthly" ? 12 : sub.frequency === "quarterly" ? 4 : 1;
+  return round2(sub.amount * n);
+}
+
+/**
+ * Previsão de assinaturas para um mês, na moeda principal (estimativa).
+ * Só ocorrências NÃO confirmadas: as confirmadas já são movimentos reais ou
+ * compras no cartão (faturas), e nunca devem contar duas vezes.
+ */
+export function subscriptionForecastForMonth(data: FinanceData, month: string): number {
+  const from = monthFirstDay(month);
+  const to = monthFirstDay(addMonths(month, 1));
+  return round2(
+    subscriptionOccurrences(data, from, to)
+      .filter((o) => o.date < to)
+      .reduce((s, o) => s + (o.estimatedMain ?? 0), 0),
+  );
+}
+
+/* ------------------------------------------------------------ metas ------- */
+
+/** Saldo do jarro virtual de uma meta (depósitos − levantamentos). */
+export function jarBalance(data: FinanceData, goalId: string): number {
+  return round2(
+    (data.jarMovements ?? [])
+      .filter((j) => j.goalId === goalId)
+      .reduce((s, j) => s + (j.direction === "deposit" ? j.amount : -j.amount), 0),
+  );
+}
+
+/** Total reservado em jarros virtuais (dinheiro que continua nas contas). */
+export function totalJarReserved(data: FinanceData): number {
+  return round2(
+    (data.goals ?? []).reduce((s, g) => s + Math.max(0, jarBalance(data, g.id)), 0),
+  );
+}
+
+/**
+ * Dinheiro livre e não reservado: Dinheiro agora − reservado em jarros −
+ * reservado do plano do mês atual. Nunca conta os jarros como dinheiro novo.
+ */
+export function unrestrictedMoney(data: FinanceData, currentMonth: string): number {
+  const planReserved = getPlan(data, currentMonth).reserved;
+  return round2(moneyNow(data).total - totalJarReserved(data) - planReserved);
+}
+
+export interface GoalView extends Goal {
+  saved: number;
+  remaining: number;
+  /** 0–100 */
+  progress: number;
+  /** Meses até ao prazo (null sem prazo). */
+  monthsLeft: number | null;
+  /** Poupança mensal necessária para chegar ao prazo (null sem prazo). */
+  requiredMonthly: number | null;
+}
+
+export function goalViews(data: FinanceData, today: string): GoalView[] {
+  return (data.goals ?? []).map((g) => {
+    const saved = Math.max(0, jarBalance(data, g.id));
+    const remaining = round2(Math.max(0, g.targetAmount - saved));
+    let monthsLeft: number | null = null;
+    let requiredMonthly: number | null = null;
+    if (g.deadline) {
+      const end = monthOf(g.deadline);
+      let n = 0;
+      let m = monthOf(today);
+      while (compareMonths(m, end) < 0 && n < 600) {
+        n += 1;
+        m = addMonths(m, 1);
+      }
+      monthsLeft = Math.max(1, n);
+      requiredMonthly = round2(remaining / monthsLeft);
+    }
+    return {
+      ...g,
+      saved,
+      remaining,
+      progress: g.targetAmount > 0 ? Math.min(100, Math.round((saved / g.targetAmount) * 100)) : 0,
+      monthsLeft,
+      requiredMonthly,
+    };
+  });
+}
+
+/* --------------------------------- atividade de cartões (listagens) ------- */
+
+export interface CardActivityRow {
+  kind: "purchase" | "payment";
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  currency: string;
+  cardId: string;
+  cardName: string;
+  categoryId?: string | undefined;
+  accountId?: string | undefined;
+  notes?: string | undefined;
+}
+
+/**
+ * Compras e pagamentos de faturas filtrados como os movimentos, para listar
+ * em Movimentações/Relatórios. NUNCA se misturam nas entradas/saídas:
+ * compras são consumo na data da compra; pagamentos são liquidação de dívida.
+ * Com um filtro de tipo ativo, a atividade de cartões não é incluída (evita
+ * classificações erradas).
+ */
+export function filterCardActivity(data: FinanceData, f: MovementFilter): CardActivityRow[] {
+  if (f.type) return [];
+  const text = f.text?.trim().toLocaleLowerCase("pt-PT");
+  const cardName = (id: string) => (data.creditCards ?? []).find((c) => c.id === id)?.name ?? "Cartão";
+  const rows: CardActivityRow[] = [];
+  for (const p of data.cardPurchases ?? []) {
+    if (f.accountId) continue; // compras no cartão não saem de nenhuma conta
+    if (f.categoryId && p.categoryId !== f.categoryId) continue;
+    rows.push({
+      kind: "purchase",
+      id: p.id,
+      date: p.date,
+      description: p.description,
+      amount: p.amount,
+      currency: p.currency,
+      cardId: p.cardId,
+      cardName: cardName(p.cardId),
+      categoryId: p.categoryId,
+      notes: p.notes,
+    });
+  }
+  for (const p of data.cardPayments ?? []) {
+    if (f.accountId && p.accountId !== f.accountId) continue;
+    if (f.categoryId) continue; // pagamentos de fatura não têm categoria
+    rows.push({
+      kind: "payment",
+      id: p.id,
+      date: p.date,
+      description: `Pagamento de fatura — ${cardName(p.cardId)}`,
+      amount: p.amount,
+      currency: mainCurrency(data),
+      cardId: p.cardId,
+      cardName: cardName(p.cardId),
+      accountId: p.accountId,
+      notes: p.notes,
+    });
+  }
+  return rows
+    .filter((r) => {
+      if (f.from && r.date < f.from) return false;
+      if (f.to && r.date > f.to) return false;
+      if (f.min !== undefined && r.amount < f.min) return false;
+      if (f.max !== undefined && r.amount > f.max) return false;
+      if (text) {
+        const hay = `${r.description} ${r.notes ?? ""}`.toLocaleLowerCase("pt-PT");
+        if (!hay.includes(text)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function cardActivityTotals(rows: CardActivityRow[]) {
+  return {
+    count: rows.length,
+    spending: round2(rows.filter((r) => r.kind === "purchase").reduce((s, r) => s + r.amount, 0)),
+    paid: round2(rows.filter((r) => r.kind === "payment").reduce((s, r) => s + r.amount, 0)),
+  };
+}
+
+/* --------------------------------------- recomendação de poupança --------- */
+
+export interface GoalRecommendation {
+  goal: GoalView;
+  requiredMonthly: number | null;
+  recommended: number;
+  /** Previsão de conclusão com o ritmo recomendado (YYYY-MM) ou null. */
+  forecastMonth: string | null;
+  feasible: boolean;
+  note: string | null;
+}
+
+export interface SavingsRecommendation {
+  unrestricted: number;
+  /** Obrigações previstas até à próxima receita esperada. */
+  obligations: number;
+  nextIncomeDate: string | null;
+  /** Almofada de segurança = reservado do plano do mês. */
+  buffer: number;
+  safeToSave: number;
+  goals: GoalRecommendation[];
+}
+
+/**
+ * Quanto pode razoavelmente reservar para metas AGORA, sem transferir nada.
+ * Considera: dinheiro livre, obrigações (plano pendente + faturas + assinaturas)
+ * até à próxima receita esperada, e a almofada reservada do plano.
+ * É apenas uma sugestão — nenhum dinheiro é movido automaticamente.
+ */
+export function savingsRecommendation(data: FinanceData, today: string): SavingsRecommendation {
+  const month = monthOf(today);
+  const plan = getPlan(data, month);
+  const unrestricted = unrestrictedMoney(data, month);
+
+  // Próxima receita esperada (plano do mês; se não houver data, fim do mês).
+  const dated = plan.incomes.filter((i) => i.date && i.date >= today).map((i) => i.date as string);
+  const nextIncomeDate = dated.length > 0 ? dated.sort()[0]! : null;
+  const horizon = nextIncomeDate ?? monthFirstDay(addMonths(month, 1));
+
+  // Obrigações até ao horizonte: compromissos planeados pendentes + faturas + assinaturas.
+  const pendingPlan = plan.expenses
+    .filter((e) => !e.movementId && (!e.date || e.date <= horizon))
+    .reduce((s, e) => s + e.amount, 0);
+  const cardDue = statementsDueInMonth(data, month).reduce((s, st) => s + st.remaining, 0);
+  const subs = subscriptionOccurrences(data, today, horizon).reduce(
+    (s, o) => s + (o.estimatedMain ?? 0),
+    0,
+  );
+  const obligations = round2(pendingPlan + cardDue + subs);
+
+  const buffer = round2(plan.reserved);
+  const safeToSave = round2(Math.max(0, unrestricted - obligations - buffer));
+
+  // Distribuir pelas metas ativas: prioridade, depois prazo mais próximo.
+  const active = goalViews(data, today)
+    .filter((g) => g.status === "active" && g.remaining > 0.005)
+    .sort((a, b) => a.priority - b.priority || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
+
+  let available = safeToSave;
+  const goals: GoalRecommendation[] = active.map((g) => {
+    const target = g.requiredMonthly ?? g.remaining;
+    const recommended = round2(Math.min(target, Math.max(0, available)));
+    available = round2(available - recommended);
+    let forecastMonth: string | null = null;
+    if (recommended > 0.005) {
+      const monthsNeeded = Math.ceil(g.remaining / recommended);
+      forecastMonth = addMonths(month, monthsNeeded);
+    }
+    const feasible = g.deadline ? forecastMonth !== null && forecastMonth <= monthOf(g.deadline) : true;
+    let note: string | null = null;
+    if (recommended <= 0.005) note = "Sem margem segura este mês.";
+    else if (g.deadline && !feasible)
+      note = "Ao ritmo seguro atual, não chega ao prazo — precisa de poupar mais ou ajustar a meta.";
+    else if (g.requiredMonthly !== null && recommended < g.requiredMonthly - 0.005)
+      note = `Abaixo do necessário para o prazo (${round2(g.requiredMonthly).toFixed(2)} €/mês).`;
+    return { goal: g, requiredMonthly: g.requiredMonthly, recommended, forecastMonth, feasible, note };
+  });
+
+  return { unrestricted, obligations, nextIncomeDate, buffer, safeToSave, goals };
 }

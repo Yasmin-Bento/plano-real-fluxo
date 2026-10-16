@@ -9,14 +9,14 @@
  *   nunca apenas registos filtrados.
  * - Nenhuma fórmula financeira é recriada aqui: os cálculos vêm do engine.
  */
-import { accountBalance, cardStatements, installmentSchedule, receivableViews } from "./engine";
+import { accountBalance, cardStatements, installmentSchedule, jarBalance, receivableViews } from "./engine";
 import { round2, todayISO } from "./format";
 import type { FinanceData } from "./types";
 import { emptyData } from "./types";
 
 export const BACKUP_FORMAT = "financas-backup";
-/** v2 (fase 3): inclui cartões, compras e pagamentos de faturas. Backups v1 continuam aceites. */
-export const BACKUP_VERSION = 2;
+/** v3 (fase 3b): inclui assinaturas, pagamentos de assinaturas, metas e jarros. v1/v2 continuam aceites. */
+export const BACKUP_VERSION = 3;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -33,6 +33,10 @@ export interface BackupFile {
     creditCards?: number;
     cardPurchases?: number;
     cardPayments?: number;
+    subscriptions?: number;
+    subscriptionPayments?: number;
+    goals?: number;
+    jarMovements?: number;
   };
   data: FinanceData;
 }
@@ -54,6 +58,10 @@ export function buildBackup(data: FinanceData): BackupFile {
       creditCards: (data.creditCards ?? []).length,
       cardPurchases: (data.cardPurchases ?? []).length,
       cardPayments: (data.cardPayments ?? []).length,
+      subscriptions: (data.subscriptions ?? []).length,
+      subscriptionPayments: (data.subscriptionPayments ?? []).length,
+      goals: (data.goals ?? []).length,
+      jarMovements: (data.jarMovements ?? []).length,
     },
     data,
   };
@@ -188,6 +196,54 @@ export function validateBackup(raw: string): BackupValidation {
     if (!p.statementId?.startsWith(`${p.cardId}:`)) errors.push("Um pagamento de fatura tem uma fatura inválida.");
   }
 
+  // Fase 3b: assinaturas, metas e jarros (opcionais em backups v1/v2).
+  for (const key of ["subscriptions", "subscriptionPayments", "goals", "jarMovements"] as const) {
+    if (d[key] !== undefined && !Array.isArray(d[key])) errors.push(`A lista ${key} do backup é inválida.`);
+  }
+  const subs = Array.isArray(data.subscriptions) ? data.subscriptions : [];
+  const subPays = Array.isArray(data.subscriptionPayments) ? data.subscriptionPayments : [];
+  const goals = Array.isArray(data.goals) ? data.goals : [];
+  const jars = Array.isArray(data.jarMovements) ? data.jarMovements : [];
+  dupCheck("assinaturas", subs.map((s) => s.id));
+  dupCheck("pagamentos de assinaturas", subPays.map((p) => p.id));
+  dupCheck("metas", goals.map((g) => g.id));
+  dupCheck("movimentos de jarro", jars.map((j) => j.id));
+  const subIds = new Set(subs.map((s) => s.id));
+  const goalIds = new Set(goals.map((g) => g.id));
+  const movIdsB = new Set(data.movements.map((m) => m.id));
+  const purchaseIds = new Set(purchases.map((p) => p.id));
+  for (const s of subs) {
+    if (s.accountId && !accIds.has(s.accountId))
+      errors.push(`A assinatura "${s.name}" refere uma conta inexistente.`);
+    if (s.cardId && !cardIds.has(s.cardId))
+      errors.push(`A assinatura "${s.name}" refere um cartão inexistente.`);
+  }
+  const occSeen = new Set<string>();
+  for (const p of subPays) {
+    if (!subIds.has(p.subscriptionId))
+      errors.push("Um pagamento de assinatura refere uma assinatura inexistente.");
+    const occKey = `${p.subscriptionId}:${p.occurrenceDate}`;
+    if (occSeen.has(occKey))
+      errors.push("Há pagamentos duplicados para a mesma ocorrência de uma assinatura.");
+    occSeen.add(occKey);
+    if (p.movementId && !movIdsB.has(p.movementId))
+      errors.push("Um pagamento de assinatura refere um movimento inexistente.");
+    if (p.cardPurchaseId && !purchaseIds.has(p.cardPurchaseId))
+      errors.push("Um pagamento de assinatura refere uma compra no cartão inexistente.");
+    if (p.receivableId && !recIds.has(p.receivableId))
+      errors.push("Um pagamento de assinatura refere um A Receber inexistente.");
+  }
+  for (const g of goals) {
+    if (!(g.targetAmount > 0)) errors.push(`A meta "${g.name}" tem um objetivo inválido.`);
+    if (g.accountId && !accIds.has(g.accountId))
+      errors.push(`A meta "${g.name}" refere uma conta inexistente.`);
+  }
+  for (const j of jars) {
+    if (!goalIds.has(j.goalId)) errors.push("Um movimento de jarro refere uma meta inexistente.");
+    if (!accIds.has(j.accountId)) errors.push("Um movimento de jarro refere uma conta inexistente.");
+    if (!(j.amount > 0)) errors.push("Um movimento de jarro tem um valor inválido.");
+  }
+
   if (errors.length) return { ok: false, errors, warnings };
 
   return {
@@ -206,6 +262,10 @@ export function validateBackup(raw: string): BackupValidation {
       creditCards: (data.creditCards ?? []).length,
       cardPurchases: (data.cardPurchases ?? []).length,
       cardPayments: (data.cardPayments ?? []).length,
+      subscriptions: (data.subscriptions ?? []).length,
+      subscriptionPayments: (data.subscriptionPayments ?? []).length,
+      goals: (data.goals ?? []).length,
+      jarMovements: (data.jarMovements ?? []).length,
     },
     data,
   };
@@ -303,7 +363,8 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
     if (r.remaining < -0.005)
       err(`O empréstimo "${r.description}" tem um valor em dívida negativo.`);
     const hasLoanMov = data.movements.some((m) => m.type === "loan" && m.receivableId === r.id);
-    if (!hasLoanMov)
+    const fromSubscription = (data.subscriptionPayments ?? []).some((p) => p.receivableId === r.id);
+    if (!hasLoanMov && !fromSubscription)
       warn(`O empréstimo "${r.description}" não tem um movimento de saída associado.`);
   }
 
@@ -350,6 +411,53 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
     }
   }
 
+  // Assinaturas.
+  const subs = data.subscriptions ?? [];
+  const subIds = new Set(subs.map((s) => s.id));
+  dup("assinaturas", subs.map((s) => s.id));
+  dup("pagamentos de assinaturas", (data.subscriptionPayments ?? []).map((p) => p.id));
+  for (const s of subs) {
+    if (!(s.amount > 0)) err(`A assinatura "${s.name}" tem um valor inválido.`);
+    if (s.accountId && !accIds.has(s.accountId))
+      err(`A assinatura "${s.name}" refere uma conta inexistente.`);
+    if (s.cardId && !cardIds.has(s.cardId))
+      err(`A assinatura "${s.name}" refere um cartão inexistente.`);
+  }
+  const occSeen = new Set<string>();
+  for (const p of data.subscriptionPayments ?? []) {
+    if (!subIds.has(p.subscriptionId))
+      err("Um pagamento de assinatura refere uma assinatura inexistente.");
+    const occKey = `${p.subscriptionId}:${p.occurrenceDate}`;
+    if (occSeen.has(occKey))
+      err("Há pagamentos duplicados para a mesma ocorrência de uma assinatura.");
+    occSeen.add(occKey);
+    if (!(p.amount > 0)) err("Um pagamento de assinatura tem um valor inválido.");
+    if (p.movementId && !movIds.has(p.movementId))
+      err("Um pagamento de assinatura refere um movimento inexistente.");
+    if (p.cardPurchaseId && !(data.cardPurchases ?? []).some((c) => c.id === p.cardPurchaseId))
+      err("Um pagamento de assinatura refere uma compra no cartão inexistente.");
+    if (p.receivableId && !recIds.has(p.receivableId))
+      err("Um pagamento de assinatura refere um A Receber inexistente.");
+  }
+
+  // Metas e jarros virtuais.
+  const goals = data.goals ?? [];
+  const goalIds = new Set(goals.map((g) => g.id));
+  dup("metas", goals.map((g) => g.id));
+  dup("movimentos de jarro", (data.jarMovements ?? []).map((j) => j.id));
+  for (const g of goals) {
+    if (!(g.targetAmount > 0)) err(`A meta "${g.name}" tem um objetivo inválido.`);
+    if (g.accountId && !accIds.has(g.accountId))
+      err(`A meta "${g.name}" refere uma conta inexistente.`);
+    if (jarBalance(data, g.id) < -0.005)
+      err(`O jarro da meta "${g.name}" tem saldo negativo.`);
+  }
+  for (const j of data.jarMovements ?? []) {
+    if (!goalIds.has(j.goalId)) err("Um movimento de jarro refere uma meta inexistente.");
+    if (!accIds.has(j.accountId)) err("Um movimento de jarro refere uma conta inexistente.");
+    if (!(j.amount > 0)) err("Um movimento de jarro tem um valor inválido.");
+  }
+
   return {
     issues,
     checkedAt: new Date().toISOString(),
@@ -363,6 +471,10 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       creditCards: (data.creditCards ?? []).length,
       cardPurchases: (data.cardPurchases ?? []).length,
       cardPayments: (data.cardPayments ?? []).length,
+      subscriptions: (data.subscriptions ?? []).length,
+      subscriptionPayments: (data.subscriptionPayments ?? []).length,
+      goals: (data.goals ?? []).length,
+      jarMovements: (data.jarMovements ?? []).length,
     },
   };
 }
@@ -384,6 +496,10 @@ export function storageInfo(data: FinanceData): { bytes: number; records: number
     (data.creditCards ?? []).length +
     (data.cardPurchases ?? []).length +
     (data.cardPayments ?? []).length +
+    (data.subscriptions ?? []).length +
+    (data.subscriptionPayments ?? []).length +
+    (data.goals ?? []).length +
+    (data.jarMovements ?? []).length +
     Object.values(data.plans).reduce((s, p) => s + p.incomes.length + p.expenses.length, 0);
   return { bytes, records };
 }

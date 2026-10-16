@@ -2,7 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   cardViews,
+  goalViews,
+  subscriptionOccurrences,
   totalCardDebt,
+  totalJarReserved,
   financialPosition,
   monthFlow,
   moneyNow,
@@ -10,7 +13,7 @@ import {
   planVsActual,
   totalReceivable,
 } from "@/finance/engine";
-import { currentMonthKey, formatDate, formatEUR, formatMonth } from "@/finance/format";
+import { currentMonthKey, formatDate, formatEUR, formatMoney, formatMonth } from "@/finance/format";
 import { useFinance } from "@/finance/store";
 import { EmptyState, Money, MonthNav, Panel, StatRow } from "@/components/finance/ui";
 
@@ -47,6 +50,15 @@ function Dashboard() {
   const position = financialPosition(data, today);
   const cards = cardViews(data, today).filter((c) => c.active || c.debt > 0);
   const cardDebt = totalCardDebt(data);
+  const jarReserved = totalJarReserved(data);
+  const goals = goalViews(data, today).filter((g) => g.status === "active");
+  const nextMonthDay = (() => {
+    const d = new Date(`${today}T00:00:00`);
+    d.setDate(d.getDate() + 30);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  })();
+  const upcomingSubs = subscriptionOccurrences(data, today, nextMonthDay).slice(0, 5);
   const upcoming = cards
     .flatMap((c) => c.statements.filter((s) => s.remaining > 0).map((s) => ({ ...s, cardName: c.name })))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -218,6 +230,60 @@ function Dashboard() {
                 </li>
               ))}
             </ul>
+          ) : null}
+        </Panel>
+      ) : null}
+
+      {/* 4b — METAS E ASSINATURAS */}
+      {goals.length > 0 || upcomingSubs.length > 0 ? (
+        <Panel
+          title="Metas e assinaturas"
+          description="Dinheiro reservado em jarros virtuais e cobranças de assinaturas previstas para os próximos 30 dias."
+        >
+          {goals.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <BigStat
+                label="Reservado em metas"
+                value={jarReserved}
+                note="Continua nas suas contas, mas não conta como livre"
+              />
+              <div className="rounded-xl border border-border px-4 py-3">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                  Metas ativas
+                </p>
+                <ul className="mt-1 space-y-1 text-sm">
+                  {goals.slice(0, 3).map((g) => (
+                    <li key={g.id} className="flex justify-between gap-2">
+                      <span className="truncate">{g.name}</span>
+                      <span className="tabular-nums text-muted-foreground">{g.progress}%</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link to="/metas" className="mt-2 inline-block text-sm font-medium text-primary underline">
+                  Ver metas
+                </Link>
+              </div>
+            </div>
+          ) : null}
+          {upcomingSubs.length > 0 ? (
+            <ul className="mt-3 divide-y divide-border/60 text-sm">
+              {upcomingSubs.map((o) => (
+                <li key={o.key} className="flex justify-between gap-2 py-2">
+                  <span>
+                    {o.subscription.name}{" "}
+                    <span className="text-xs text-muted-foreground">· {formatDate(o.date)}</span>
+                  </span>
+                  <span className="tabular-nums">
+                    {o.estimatedMain !== null ? formatEUR(o.estimatedMain) : formatMoney(o.subscription.amount, o.subscription.currency)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {upcomingSubs.length > 0 ? (
+            <Link to="/assinaturas" className="mt-2 inline-block text-sm font-medium text-primary underline">
+              Ver assinaturas
+            </Link>
           ) : null}
         </Panel>
       ) : null}

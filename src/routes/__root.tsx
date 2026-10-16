@@ -21,6 +21,8 @@ const NAV = [
   { to: "/movimentacoes", label: "Movimentações" },
   { to: "/a-receber", label: "A Receber" },
   { to: "/cartoes", label: "Cartões" },
+  { to: "/assinaturas", label: "Assinaturas" },
+  { to: "/metas", label: "Metas" },
   { to: "/relatorios", label: "Relatórios" },
   { to: "/configuracoes", label: "Configurações" },
 ] as const;
@@ -162,7 +164,7 @@ function RootComponent() {
           </main>
 
           <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur sm:hidden">
-            <div className="grid grid-cols-7">
+            <div className="grid grid-cols-9">
               {NAV.map((item) => (
                 <Link
                   key={item.to}
