@@ -2,11 +2,12 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Modal, ghostBtn, primaryBtn } from "@/components/finance/dialogs";
 import { toast } from "sonner";
-import { accountsWithBalances, getPlan, planSummary, statementsDueInMonth, subscriptionOccurrences } from "@/finance/engine";
+import { accountsWithBalances, addMonths, getPlan, planSummary, statementsDueInMonth, subscriptionOccurrences } from "@/finance/engine";
 import {
   currentMonthKey,
   formatDate,
   formatEUR,
+  formatMoney,
   formatMonth,
   parseAmount,
   todayISO,
