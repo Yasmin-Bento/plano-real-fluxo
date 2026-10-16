@@ -1181,6 +1181,123 @@ export function monthCarryover(data: FinanceData, month: string): MonthCarryover
   };
 }
 
+export interface MonthCashView {
+  month: string;
+  /** Saldo acessível no início do mês (= fecho do mês anterior; não é receita). */
+  carriedIn: number;
+  income: number;
+  repaymentsIn: number;
+  /** Receitas + devoluções recebidas em contas acessíveis. */
+  cashIn: number;
+  /** Saldo trazido + entradas. Denominador das barras. */
+  available: number;
+  expenses: number;
+  loansOut: number;
+  cardPaid: number;
+  /** Despesas + empréstimos concedidos + faturas pagas (saídas de caixa). */
+  cashOut: number;
+  /** Disponível − saídas. */
+  remaining: number;
+  /** Saldo consolidado das contas acessíveis no fim do mês (ou agora). */
+  accountsTotal: number;
+  /** accountsTotal − remaining (ex.: transferências de/para saldos restritos). */
+  difference: number;
+  /** Entradas/saídas ainda esperadas no mês (plano, faturas, assinaturas). */
+  futureIn: number;
+  futureOut: number;
+  /** remaining + futureIn − futureOut. */
+  projectedEnd: number;
+  /** Resultado operacional (receitas − despesas), métrica secundária. */
+  operatingResult: number;
+}
+
+/**
+ * Caixa real do mês: saldo trazido + entradas − saídas, só em contas acessíveis.
+ * Transferências internas entre contas acessíveis são neutras; compras no
+ * cartão não saem da conta (só o pagamento da fatura).
+ */
+export function monthCashView(data: FinanceData, month: string, today: string): MonthCashView {
+  const start = monthFirstDay(month);
+  const end = monthFirstDay(addMonths(month, 1));
+  const liquid = new Set(activeAccounts(data).filter(isLiquid).map((a) => a.id));
+  const inMonth = data.movements.filter(
+    (m) => m.date >= start && m.date < end && m.accountId && liquid.has(m.accountId),
+  );
+  const sum = (t: MovementType) =>
+    round2(inMonth.filter((m) => m.type === t).reduce((s, m) => s + m.amount, 0));
+  const income = sum("income");
+  const repaymentsIn = sum("repayment");
+  const expenses = sum("expense");
+  const loansOut = sum("loan");
+  const cardPaid = round2(
+    (data.cardPayments ?? [])
+      .filter((p) => p.date >= start && p.date < end && liquid.has(p.accountId))
+      .reduce((s, p) => s + p.amount, 0),
+  );
+  const carriedIn = moneyNow(data, start).total;
+  const cashIn = round2(income + repaymentsIn);
+  const available = round2(carriedIn + cashIn);
+  const cashOut = round2(expenses + loansOut + cardPaid);
+  const remaining = round2(available - cashOut);
+  const accountsTotal = moneyNow(data, end).total;
+  const difference = round2(accountsTotal - remaining);
+
+  const current = monthOf(today);
+  let futureIn = 0;
+  let futureOut = 0;
+  if (compareMonths(month, current) >= 0) {
+    const plan = planSummary(data, month, current);
+    futureIn = round2(Math.max(0, plan.expectedIncome - income));
+    futureOut = round2(Math.max(0, plan.pendingCommitments));
+  }
+  return {
+    month,
+    carriedIn,
+    income,
+    repaymentsIn,
+    cashIn,
+    available,
+    expenses,
+    loansOut,
+    cardPaid,
+    cashOut,
+    remaining,
+    accountsTotal,
+    difference,
+    futureIn,
+    futureOut,
+    projectedEnd: round2(accountsTotal + futureIn - futureOut),
+    operatingResult: round2(income - expenses),
+  };
+}
+
+export interface ReceivablesOverview {
+  outstanding: number;
+  pendingCount: number;
+  cashNow: number;
+  /** Dinheiro agora + a receber (hipotético; nunca entra em Dinheiro agora). */
+  ifAllReceived: number;
+  topPeople: { id: string; name: string; outstanding: number }[];
+}
+
+export function receivablesOverview(data: FinanceData, today: string): ReceivablesOverview {
+  const outstanding = totalReceivable(data, today);
+  const pendingCount = receivableViews(data, today).filter((r) => r.remaining > 0.005).length;
+  const cashNow = moneyNow(data).total;
+  const topPeople = personViews(data, today)
+    .filter((p) => p.outstanding > 0.005)
+    .sort((a, b) => b.outstanding - a.outstanding)
+    .slice(0, 4)
+    .map((p) => ({ id: p.id, name: p.name, outstanding: p.outstanding }));
+  return {
+    outstanding,
+    pendingCount,
+    cashNow,
+    ifAllReceived: round2(cashNow + outstanding),
+    topPeople,
+  };
+}
+
 /** Série de continuidade: cada mês abre exatamente com o fecho do anterior. */
 export function carryoverSeries(data: FinanceData, from: string, to: string): MonthCarryover[] {
   const out: MonthCarryover[] = [];
