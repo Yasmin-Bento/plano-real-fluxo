@@ -296,6 +296,31 @@ function Movimentacoes() {
                   </select>
                 </Field>
               </>
+            ) : isCardExpense ? (
+              <>
+                <Field label="Cartão de crédito">
+                  <select
+                    className={fieldClass}
+                    value={cardId}
+                    onChange={(e) => setCardId(e.target.value)}
+                  >
+                    <option value="">Escolher…</option>
+                    {activeCards.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} · disponível {formatMoney(cardView(data, c, today).available, c.currency)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Prestações">
+                  <input
+                    className={fieldClass}
+                    inputMode="numeric"
+                    value={installments}
+                    onChange={(e) => setInstallments(e.target.value)}
+                  />
+                </Field>
+              </>
             ) : (
               <Field label="Conta">
                 <select
