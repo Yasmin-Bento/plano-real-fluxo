@@ -484,7 +484,7 @@ function SubscriptionForm({ initial, onDone }: { initial: Subscription | null; o
           inputMode="numeric"
         />
       </Field>
-      <Field label="Início">
+      <Field label="Início da cobrança (1.ª cobrança possível a partir desta data)">
         <input type="date" className={fieldClass} value={f.startDate} onChange={(e) => set("startDate", e.target.value)} />
       </Field>
       <Field label="Fim (opcional)">
