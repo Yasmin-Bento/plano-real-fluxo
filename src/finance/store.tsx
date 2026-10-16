@@ -549,6 +549,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           return d;
         }),
 
+      importData: (incoming) =>
+        mutate(() => {
+          // Cópia de segurança do estado atual antes de substituir (nunca apagada pela app).
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) localStorage.setItem(`${STORAGE_KEY}.backup-pre-import`, raw);
+          } catch {
+            /* ignora */
+          }
+          return migrate({ ...emptyData(), ...structuredClone(incoming) });
+        }),
+
       resetAll: () =>
         mutate(() => {
           const fresh = emptyData();
