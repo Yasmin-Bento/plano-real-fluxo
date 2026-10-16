@@ -266,6 +266,8 @@ export interface PlanSummary {
   plannedCommitments: number;
   /** Compromissos planeados que ainda não aconteceram. */
   pendingCommitments: number;
+  /** Parte dos compromissos que vem de faturas de cartão (uma por fatura). */
+  cardStatementsDue: number;
   reserved: number;
   personalBudget: number;
   expectedEndingPosition: number;
@@ -301,7 +303,13 @@ export function planSummary(
   const expectedIncome = round2(plan.incomes.reduce((s, i) => s + i.amount, 0));
   // Faturas de cartão: UMA obrigação consolidada por fatura, pelo mês de vencimento.
   const cardDue = statementsDueInMonth(data, month);
-  const cardDueTotal = cardDue.reduce((s, st) => s + st.total, 0);
+  // Pagamentos feitos antes do início do mês já estão refletidos na posição inicial.
+  const monthStart = monthFirstDay(month);
+  const cardDueTotal = cardDue.reduce(
+    (s, st) =>
+      s + st.total - st.payments.filter((p) => p.date < monthStart).reduce((a, p) => a + p.amount, 0),
+    0,
+  );
   const cardDueRemaining = cardDue.reduce((s, st) => s + st.remaining, 0);
   const plannedCommitments = round2(
     plan.expenses.reduce((s, e) => s + e.amount, 0) + cardDueTotal,
@@ -325,6 +333,7 @@ export function planSummary(
     expectedIncome,
     plannedCommitments,
     pendingCommitments,
+    cardStatementsDue: round2(cardDueTotal),
     reserved,
     personalBudget,
     expectedEndingPosition,

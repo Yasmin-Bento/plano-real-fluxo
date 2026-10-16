@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Modal, ghostBtn, primaryBtn } from "@/components/finance/dialogs";
 import { toast } from "sonner";
-import { accountsWithBalances, getPlan, planSummary } from "@/finance/engine";
+import { accountsWithBalances, getPlan, planSummary, statementsDueInMonth } from "@/finance/engine";
 import {
   currentMonthKey,
   formatDate,
@@ -75,6 +75,7 @@ function Planeamento() {
 
   const plan = getPlan(data, month);
   const summary = planSummary(data, month, currentMonthKey());
+  const cardDue = statementsDueInMonth(data, month);
   const accounts = accountsWithBalances(data);
   const categories = data.categories.filter((c) => !c.archived);
   const categoryName = (id?: string) =>
@@ -104,6 +105,7 @@ function Planeamento() {
             label="− Compromissos planeados"
             value={-summary.plannedCommitments}
             tone="negative"
+            hint={summary.cardStatementsDue > 0.005 ? "inclui faturas de cartão" : undefined}
           />
           <StatRow
             label="− Orçamento pessoal"
@@ -141,6 +143,28 @@ function Planeamento() {
           </div>
         </div>
       </Panel>
+
+      {cardDue.length > 0 ? (
+        <Panel
+          title="Faturas de cartão a pagar"
+          description="Uma obrigação por fatura, calculada automaticamente a partir das compras. Pague-as na página do cartão."
+        >
+          <ul className="divide-y divide-border/60 text-sm">
+            {cardDue.map((st) => (
+              <li key={st.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <Link to="/cartoes/$cardId" params={{ cardId: st.cardId }} className="underline">
+                  Fatura {st.cardName} — {formatMonth(st.month)}
+                </Link>
+                <span className="text-xs text-muted-foreground">vence {formatDate(st.dueDate)}</span>
+                <span className="tabular-nums">
+                  {formatEUR(st.total)}
+                  {st.paid > 0.005 ? <span className="text-xs text-muted-foreground"> · falta {formatEUR(st.remaining)}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
 
       {/* RESERVADO E ORÇAMENTO */}
       <Panel title="Reserva e orçamento pessoal">
