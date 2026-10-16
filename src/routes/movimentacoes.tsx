@@ -123,10 +123,53 @@ function Movimentacoes() {
   const accountName = (id?: string) =>
     data.accounts.find((a) => a.id === id)?.name ?? "—";
 
+  const activeCards = (data.creditCards ?? []).filter((c) => c.active);
+  const selectedCard = activeCards.find((c) => c.id === cardId);
+  const isCardExpense = type === "expense" && payMethod === "card";
+  const cardValue = parseAmount(amount);
+  const cardN = Math.max(1, Math.floor(Number(installments) || 1));
+  const cardSchedule =
+    isCardExpense && selectedCard && cardValue > 0 && date
+      ? installmentSchedule(selectedCard, { id: "x", amount: cardValue, date, installments: cardN })
+      : [];
+  const cardAvailable = selectedCard ? cardView(data, selectedCard, today).available : 0;
+
   const submit = () => {
     const value = parseAmount(amount);
     if (value <= 0) {
       toast.error("Indique um valor maior que zero.");
+      return;
+    }
+    if (isCardExpense) {
+      if (!selectedCard) {
+        toast.error("Escolha o cartão de crédito.");
+        return;
+      }
+      if (value > cardAvailable + 0.005) {
+        toast.error(
+          `Esta compra excede o crédito disponível (${formatMoney(cardAvailable, selectedCard.currency)}). Registe-a na página do cartão se foi mesmo aprovada pelo banco.`,
+        );
+        return;
+      }
+      const res = saveCardPurchase({
+        cardId: selectedCard.id,
+        description: description.trim() || "Compra no cartão",
+        amount: value,
+        currency: selectedCard.currency,
+        date,
+        categoryId: categoryId || undefined,
+        installments: cardN,
+        notes: notes.trim() || undefined,
+      });
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      setDescription("");
+      setAmount("");
+      setNotes("");
+      setInstallments("1");
+      toast.success("Compra registada no cartão. Não sai dinheiro da conta até pagar a fatura.");
       return;
     }
     if (type === "transfer") {
