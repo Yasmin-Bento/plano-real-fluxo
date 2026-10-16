@@ -5,7 +5,7 @@ import { formatDate, formatMoney } from "@/finance/format";
 import { useFinance } from "@/finance/store";
 import { EmptyState, PageHeader, Panel } from "@/components/finance/ui";
 import { primaryBtn } from "@/components/finance/dialogs";
-import { CardDialog } from "@/components/finance/cards";
+import { CardDialog, UtilizationBar } from "@/components/finance/cards";
 
 export const Route = createFileRoute("/cartoes/")({
   head: () => ({
@@ -18,18 +18,6 @@ export const Route = createFileRoute("/cartoes/")({
   }),
   component: CardsPage,
 });
-
-export function UtilizationBar({ ratio }: { ratio: number }) {
-  const pct = Math.max(0, Math.min(100, ratio * 100));
-  return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-      <div
-        className={ratio > 1 ? "h-full bg-destructive" : "h-full bg-primary"}
-        style={{ width: `${pct}%` }}
-      />
-    </div>
-  );
-}
 
 function CardsPage() {
   const { data, ready, today } = useFinance();

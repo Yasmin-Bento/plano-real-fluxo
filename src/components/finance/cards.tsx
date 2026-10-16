@@ -391,3 +391,16 @@ export function StatementPaymentDialog({
     </Modal>
   );
 }
+
+export function UtilizationBar({ ratio }: { ratio: number }) {
+  const pct = Math.max(0, Math.min(100, ratio * 100));
+  return (
+    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+      <div
+        className={ratio > 1 ? "h-full bg-destructive" : "h-full bg-primary"}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
+

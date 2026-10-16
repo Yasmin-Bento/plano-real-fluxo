@@ -16,6 +16,7 @@ import { Route as PlaneamentoRouteImport } from './routes/planeamento'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as AReceberIndexRouteImport } from './routes/a-receber.index'
 import { Route as AReceberPersonIdRouteImport } from './routes/a-receber.$personId'
+import { Route as CartoesIndexRouteImport } from './routes/cartoes.index'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +53,11 @@ const AReceberPersonIdRoute = AReceberPersonIdRouteImport.update({
   path: '/a-receber/$personId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CartoesIndexRoute = CartoesIndexRouteImport.update({
+  id: '/cartoes/',
+  path: '/cartoes/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +67,7 @@ export interface FileRoutesByFullPath {
   '/relatorios': typeof RelatoriosRoute
   '/a-receber/$personId': typeof AReceberPersonIdRoute
   '/a-receber/': typeof AReceberIndexRoute
+  '/cartoes/': typeof CartoesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +77,7 @@ export interface FileRoutesByTo {
   '/relatorios': typeof RelatoriosRoute
   '/a-receber/$personId': typeof AReceberPersonIdRoute
   '/a-receber': typeof AReceberIndexRoute
+  '/cartoes': typeof CartoesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,6 +88,7 @@ export interface FileRoutesById {
   '/relatorios': typeof RelatoriosRoute
   '/a-receber/$personId': typeof AReceberPersonIdRoute
   '/a-receber/': typeof AReceberIndexRoute
+  '/cartoes/': typeof CartoesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -91,6 +100,7 @@ export interface FileRouteTypes {
     | '/relatorios'
     | '/a-receber/$personId'
     | '/a-receber/'
+    | '/cartoes/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -100,6 +110,7 @@ export interface FileRouteTypes {
     | '/relatorios'
     | '/a-receber/$personId'
     | '/a-receber'
+    | '/cartoes'
   id:
     | '__root__'
     | '/'
@@ -109,6 +120,7 @@ export interface FileRouteTypes {
     | '/relatorios'
     | '/a-receber/$personId'
     | '/a-receber/'
+    | '/cartoes/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -119,6 +131,7 @@ export interface RootRouteChildren {
   RelatoriosRoute: typeof RelatoriosRoute
   AReceberPersonIdRoute: typeof AReceberPersonIdRoute
   AReceberIndexRoute: typeof AReceberIndexRoute
+  CartoesIndexRoute: typeof CartoesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -172,6 +185,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AReceberPersonIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/cartoes/': {
+      id: '/cartoes/'
+      path: '/cartoes'
+      fullPath: '/cartoes/'
+      preLoaderRoute: typeof CartoesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -183,6 +203,7 @@ const rootRouteChildren: RootRouteChildren = {
   RelatoriosRoute: RelatoriosRoute,
   AReceberPersonIdRoute: AReceberPersonIdRoute,
   AReceberIndexRoute: AReceberIndexRoute,
+  CartoesIndexRoute: CartoesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
