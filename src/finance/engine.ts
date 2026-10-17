@@ -265,6 +265,10 @@ export function getPlan(data: FinanceData, month: string): MonthPlan {
 export interface PlanSummary {
   month: string;
   openingPosition: number;
+  realizedIncome: number;
+  realizedPayments: number;
+  actualCash: number;
+  projectedFreeToSpend: number;
   expectedIncome: number;
   plannedCommitments: number;
   /** Compromissos planeados que ainda não aconteceram. */
@@ -305,51 +309,28 @@ export function planSummary(
   depth = 0,
 ): PlanSummary {
   const plan = getPlan(data, month);
-  const expectedIncome = round2(plan.incomes.reduce((s, i) => s + i.amount, 0));
-  // Faturas de cartão: UMA obrigação consolidada por fatura, pelo mês de vencimento.
+  const today = currentMonth.length > 7 ? currentMonth : monthFirstDay(currentMonth);
+  const view = monthCashView(data, month, today, depth);
+  const historical = month < monthOf(today);
   const cardDue = statementsDueInMonth(data, month);
-  // Pagamentos feitos antes do início do mês já estão refletidos na posição inicial.
-  const monthStart = monthFirstDay(month);
-  const cardDueTotal = cardDue.reduce(
-    (s, st) =>
-      s + st.total - st.payments.filter((p) => p.date < monthStart).reduce((a, p) => a + p.amount, 0),
-    0,
-  );
-  const cardDueRemaining = cardDue.reduce((s, st) => s + st.remaining, 0);
-  // Assinaturas: ocorrências ainda não confirmadas do mês (as confirmadas já são
-  // movimentos reais ou compras no cartão — nunca contam duas vezes).
-  const subForecast = subscriptionForecastForMonth(data, month);
-  const plannedCommitments = round2(
-    plan.expenses.reduce((s, e) => s + e.amount, 0) + cardDueTotal + subForecast,
-  );
-  const pendingCommitments = round2(
-    plan.expenses.filter((e) => !e.movementId).reduce((s, e) => s + e.amount, 0) +
-      cardDueRemaining +
-      subForecast,
-  );
-  const openingPosition = expectedOpeningPosition(data, month, currentMonth, depth);
-  const reserved = round2(plan.reserved);
-  const personalBudget = round2(plan.personalBudget);
-  const expectedEndingPosition = round2(
-    openingPosition + expectedIncome - plannedCommitments - personalBudget,
-  );
-  const accessible = moneyNow(data).total;
-  // Jarros virtuais (metas) também ficam de fora do livre — o dinheiro continua
-  // nas contas, mas está reservado e não pode ser contado duas vezes.
-  const freeToSpend = round2(accessible - reserved - pendingCommitments - totalJarReserved(data));
-
+  const reserved = round2(plan.reserved + totalJarReserved(data));
+  const actualCash = moneyNow(data).total;
   return {
     month,
-    openingPosition,
-    expectedIncome,
-    plannedCommitments,
-    pendingCommitments,
-    cardStatementsDue: round2(cardDueTotal),
-    subscriptionForecast: subForecast,
+    openingPosition: view.carriedIn,
+    realizedIncome: view.cashIn,
+    realizedPayments: view.cashOut,
+    actualCash,
+    expectedIncome: view.futureIn,
+    plannedCommitments: view.futureOut,
+    pendingCommitments: view.futureOut,
+    cardStatementsDue: round2(cardDue.reduce((s, st) => s + st.total - st.payments.filter((p) => p.date < monthFirstDay(month)).reduce((sum, p) => sum + p.amount, 0), 0)),
+    subscriptionForecast: historical ? 0 : subscriptionForecastForMonth(data, month),
     reserved,
-    personalBudget,
-    expectedEndingPosition,
-    freeToSpend,
+    personalBudget: round2(plan.personalBudget),
+    expectedEndingPosition: view.projectedEnd,
+    freeToSpend: round2(actualCash - reserved - view.futureOut),
+    projectedFreeToSpend: round2(view.projectedEnd - reserved),
   };
 }
 
@@ -1291,6 +1272,7 @@ export function pendingPlannedIncome(data: FinanceData, month: string, today: st
   const received = new Set(
     data.movements.filter((m) => m.type === "income" && m.plannedItemId).map((m) => m.plannedItemId),
   );
+  if (month < monthOf(today)) return 0;
   const isCurrent = month === monthOf(today);
   return round2(
     getPlan(data, month)
@@ -1299,7 +1281,7 @@ export function pendingPlannedIncome(data: FinanceData, month: string, today: st
   );
 }
 
-export function monthCashView(data: FinanceData, month: string, today: string): MonthCashView {
+export function monthCashView(data: FinanceData, month: string, today: string, depth = 0): MonthCashView {
   const start = monthFirstDay(month);
   const end = monthFirstDay(addMonths(month, 1));
   const liquid = new Set(activeAccounts(data).filter(isLiquid).map((a) => a.id));
@@ -1317,21 +1299,32 @@ export function monthCashView(data: FinanceData, month: string, today: string): 
       .filter((p) => p.date >= start && p.date < end && liquid.has(p.accountId))
       .reduce((s, p) => s + p.amount, 0),
   );
-  const carriedIn = moneyNow(data, start).total;
-  const cashIn = round2(income + repaymentsIn);
+  const actualOpening = moneyNow(data, start).total;
+  const carriedIn = month > monthOf(today) && depth < 600
+    ? monthCashView(data, addMonths(month, -1), today, depth + 1).projectedEnd
+    : actualOpening;
+  // Transfers within accessible accounts are neutral. Transfers across the
+  // restricted boundary reconcile accessible cash without becoming consumption.
+  const transfers = data.movements.filter((m) => m.type === "transfer" && m.date >= start && m.date < end);
+  const transfersIn = transfers.filter((m) => m.toAccountId && liquid.has(m.toAccountId) && (!m.fromAccountId || !liquid.has(m.fromAccountId))).reduce((s, m) => s + m.amount, 0);
+  const transfersOut = transfers.filter((m) => m.fromAccountId && liquid.has(m.fromAccountId) && (!m.toAccountId || !liquid.has(m.toAccountId))).reduce((s, m) => s + m.amount, 0);
+  const cashIn = round2(income + repaymentsIn + transfersIn);
   const available = round2(carriedIn + cashIn);
-  const cashOut = round2(expenses + loansOut + cardPaid);
+  const cashOut = round2(expenses + loansOut + cardPaid + transfersOut);
   const remaining = round2(available - cashOut);
   const accountsTotal = moneyNow(data, end).total;
-  const difference = round2(accountsTotal - remaining);
+  const difference = round2(accountsTotal - (actualOpening + cashIn - cashOut));
 
   const current = monthOf(today);
   let futureIn = 0;
   let futureOut = 0;
   if (compareMonths(month, current) >= 0) {
-    const plan = planSummary(data, month, current);
+    const lastDay = new Date(`${end}T00:00:00Z`);
+    lastDay.setUTCDate(lastDay.getUTCDate() - 1);
+    const obligations = upcomingPayments(data, today, lastDay.toISOString().slice(0, 10), start)
+      .filter((item) => month === current || item.date >= start);
     futureIn = pendingPlannedIncome(data, month, today);
-    futureOut = round2(Math.max(0, plan.pendingCommitments));
+    futureOut = round2(obligations.reduce((s, item) => s + item.amount, 0));
   }
   return {
     month,
@@ -1349,7 +1342,7 @@ export function monthCashView(data: FinanceData, month: string, today: string): 
     difference,
     futureIn,
     futureOut,
-    projectedEnd: round2(accountsTotal + futureIn - futureOut),
+    projectedEnd: round2(remaining + futureIn - futureOut),
     operatingResult: round2(income - expenses),
   };
 }
@@ -1525,7 +1518,7 @@ export function upcomingPayments(
     const plan = data.plans[key];
     if (!plan) continue;
     for (const e of plan.expenses) {
-      if (e.movementId) continue;
+      if (e.movementId || data.movements.some((m) => m.plannedItemId === e.id && m.type === "expense")) continue;
       const date = e.date ?? monthFirstDay(key);
       if (date > horizon) continue;
       out.push({
@@ -1623,13 +1616,15 @@ export interface FreeToSpendBreakdown {
 export function freeToSpendBreakdown(data: FinanceData, today: string): FreeToSpendBreakdown {
   const month = monthOf(today);
   const plan = getPlan(data, month);
-  const horizon = monthFirstDay(addMonths(month, 1));
+  const end = new Date(`${monthFirstDay(addMonths(month, 1))}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() - 1);
+  const horizon = end.toISOString().slice(0, 10);
 
   const accessible = moneyNow(data).total;
   const jarReserved = totalJarReserved(data);
   const buffer = round2(plan.reserved);
 
-  const items = upcomingPayments(data, today, horizon);
+  const items = upcomingPayments(data, today, horizon, monthFirstDay(month));
   const planObligations = round2(
     items.filter((i) => i.kind === "plan").reduce((s, i) => s + i.amount, 0),
   );
