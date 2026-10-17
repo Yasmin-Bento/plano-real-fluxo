@@ -2,7 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Modal, ghostBtn, primaryBtn } from "@/components/finance/dialogs";
 import { toast } from "sonner";
-import { accountsWithBalances, addMonths, getPlan, planSummary, statementsDueInMonth, subscriptionOccurrences } from "@/finance/engine";
+import { accountsWithBalances, addMonths, getPlan, planSummary, statementsDueInMonth, subscriptionOccurrences, subscriptionPlanningLabel } from "@/finance/engine";
 import {
   currentMonthKey,
   formatDate,
@@ -34,6 +34,8 @@ export const Route = createFileRoute("/planeamento")({
           "Organize o mês: receitas previstas, compromissos planeados, dinheiro reservado e orçamento pessoal.",
       },
       { property: "og:title", content: "Planeamento — Finanças" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       {
         property: "og:description",
         content: "O plano mensal do seu dinheiro, com livre para gastar calculado.",
@@ -158,7 +160,7 @@ function Planeamento() {
       {cardDue.length > 0 ? (
         <Panel
           title="Faturas de cartão a pagar"
-          description="Uma obrigação por fatura, calculada automaticamente a partir das compras. Pague-as na página do cartão."
+          description="Uma obrigação por fatura, incluindo compras e assinaturas previstas. Confirme as cobranças antes de pagar a fatura na página do cartão."
         >
           <ul className="divide-y divide-border/60 text-sm">
             {cardDue.map((st) => (
@@ -190,7 +192,10 @@ function Planeamento() {
           <ul className="divide-y divide-border/60 text-sm">
             {subOccurrences.map((o) => (
               <li key={o.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span>{o.subscription.name}</span>
+                <div>
+                  <span>{o.subscription.name}</span>
+                  <p className="mt-1 text-xs text-muted-foreground">{subscriptionPlanningLabel(data, o)}</p>
+                </div>
                 <span className="text-xs text-muted-foreground">prevista para {formatDate(o.date)}</span>
                 <span className="tabular-nums">
                   {formatMoney(o.subscription.amount, o.subscription.currency)}

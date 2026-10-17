@@ -748,7 +748,7 @@ export function statementsDueInMonth(
   const today = new Date().toISOString().slice(0, 10);
   const out: (Statement & { cardName: string })[] = [];
   for (const c of data.creditCards ?? []) {
-    for (const st of cardStatements(data, c, today)) {
+    for (const st of projectedCardStatements(data, c, today, monthFirstDay(month), `${month}-31`)) {
       if (monthOf(st.dueDate) === month && st.total > 0) out.push({ ...st, cardName: c.name });
     }
   }
@@ -900,9 +900,74 @@ export function subscriptionForecastForMonth(data: FinanceData, month: string): 
   const to = monthFirstDay(addMonths(month, 1));
   return round2(
     subscriptionOccurrences(data, from, to)
-      .filter((o) => o.date < to)
+      .filter((o) => o.date < to && o.subscription.paymentMethod !== "credit_card")
       .reduce((s, o) => s + (o.estimatedMain ?? 0), 0),
   );
+}
+
+/** Read-only cash forecast. Actual purchases/debt remain in cardStatements.
+ * Pending card subscriptions augment only their billing statement, never cash
+ * at purchase date. Confirmed occurrence keys reuse their canonical purchase.
+ * All amounts returned here are in the main currency; records are untouched.
+ */
+export function projectedCardStatements(
+  data: FinanceData,
+  card: CreditCard,
+  today: string,
+  from: string,
+  to: string,
+): (Statement & { forecastAmount: number; missingRate: boolean })[] {
+  const byId = new Map<string, Statement & { forecastAmount: number; missingRate: boolean }>();
+  for (const st of cardStatements(data, card, today)) {
+    const total = convertToMain(data, st.total, card.currency);
+    const paid = convertToMain(data, st.paid, card.currency);
+    byId.set(st.id, {
+      ...st,
+      total: total?.value ?? 0,
+      paid: paid?.value ?? 0,
+      remaining: round2(Math.max(0, (total?.value ?? 0) - (paid?.value ?? 0))),
+      payments: st.payments.map((p) => ({ ...p, amount: convertToMain(data, p.amount, card.currency)?.value ?? 0 })),
+      forecastAmount: 0,
+      missingRate: total === null || paid === null,
+    });
+  }
+  // Two preceding months cover a charge after closing with next-month due date.
+  const chargeFrom = monthFirstDay(addMonths(monthOf(from), -2));
+  for (const occ of subscriptionOccurrences(data, chargeFrom, to)) {
+    if (occ.subscription.paymentMethod !== "credit_card" || occ.subscription.cardId !== card.id) continue;
+    const month = statementMonthFor(card, occ.date);
+    const dates = statementDates(card, month);
+    if (dates.dueDate < from || dates.dueDate > to) continue;
+    const id = statementId(card.id, month);
+    const st = byId.get(id) ?? {
+      id, cardId: card.id, month, ...dates,
+      total: 0, paid: 0, remaining: 0, status: "aberta" as StatementStatus,
+      items: [], payments: [], forecastAmount: 0, missingRate: false,
+    };
+    const amount = occ.estimatedMain ?? 0;
+    st.total = round2(st.total + amount);
+    st.remaining = round2(Math.max(0, st.total - st.paid));
+    st.forecastAmount = round2(st.forecastAmount + amount);
+    st.missingRate ||= occ.estimatedMain === null;
+    if (st.remaining > 0) st.status = today > st.dueDate ? "atraso" : st.paid > 0 ? "parcial" : today <= st.closingDate ? "aberta" : "fechada";
+    byId.set(id, st);
+  }
+  return [...byId.values()].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
+
+/** Informational label; financial totals use the statement forecast above. */
+export function subscriptionPlanningLabel(data: FinanceData, occ: SubscriptionOccurrence): string {
+  const sub = occ.subscription;
+  if (sub.paymentMethod === "credit_card") {
+    const card = (data.creditCards ?? []).find((c) => c.id === sub.cardId);
+    if (!card) return "Cartão não encontrado — fatura por identificar";
+    const { dueDate } = statementDates(card, statementMonthFor(card, occ.date));
+    const [year, month, day] = dueDate.split("-");
+    return `Incluída na fatura ${card.name} · vence ${day}/${month}/${year}`;
+  }
+  const account = data.accounts.find((a) => a.id === sub.accountId);
+  const method = sub.paymentMethod === "direct_debit" ? "Débito direto" : account?.type === "cash" ? "Dinheiro" : "Conta / Débito";
+  return `${method}${account ? ` — ${account.name}` : ""}`;
 }
 
 /* ------------------------------------------------------------ metas ------- */
@@ -1094,15 +1159,7 @@ export function savingsRecommendation(data: FinanceData, today: string): Savings
   const horizon = nextIncomeDate ?? monthFirstDay(addMonths(month, 1));
 
   // Obrigações até ao horizonte: compromissos planeados pendentes + faturas + assinaturas.
-  const pendingPlan = plan.expenses
-    .filter((e) => !e.movementId && (!e.date || e.date <= horizon))
-    .reduce((s, e) => s + e.amount, 0);
-  const cardDue = statementsDueInMonth(data, month).reduce((s, st) => s + st.remaining, 0);
-  const subs = subscriptionOccurrences(data, today, horizon).reduce(
-    (s, o) => s + (o.estimatedMain ?? 0),
-    0,
-  );
-  const obligations = round2(pendingPlan + cardDue + subs);
+  const obligations = round2(upcomingPayments(data, today, horizon).reduce((s, item) => s + item.amount, 0));
 
   // A almofada (reservado do plano) já está excluída de `unrestricted` —
   // mostra-se ao utilizador, mas não se subtrai outra vez.
@@ -1425,9 +1482,8 @@ function upcomingStatus(date: string, today: string): UpcomingStatus {
 
 /**
  * Obrigações futuras até `horizon` (ISO, inclusivo).
- * Uma assinatura paga em cartão de crédito já confirmada entra na fatura e
- * NUNCA aparece como pagamento bancário separado; enquanto não é confirmada
- * aparece marcada como "no cartão" (ainda não está em nenhuma fatura).
+ * Assinaturas de cartão, confirmadas ou previstas, entram apenas na fatura,
+ * pelo vencimento. Nunca aparecem como pagamento bancário separado.
  */
 export function upcomingPayments(
   data: FinanceData,
@@ -1460,7 +1516,7 @@ export function upcomingPayments(
 
   // 2. Faturas de cartão por liquidar (obrigação única por fatura).
   for (const card of data.creditCards ?? []) {
-    for (const st of cardStatements(data, card, today)) {
+    for (const st of projectedCardStatements(data, card, today, subsFrom, horizon)) {
       if (st.remaining <= 0.005) continue;
       if (st.dueDate > horizon) continue;
       out.push({
@@ -1473,6 +1529,7 @@ export function upcomingPayments(
         accountId: card.accountId,
         cardId: card.id,
         statementId: st.id,
+        note: st.missingRate ? "Sem taxa de câmbio — previsão incompleta" : st.forecastAmount > 0 ? "Inclui assinaturas previstas" : undefined,
       });
     }
   }
@@ -1481,7 +1538,7 @@ export function upcomingPayments(
   //    compra no cartão — e, no cartão, já estão dentro da fatura acima).
   for (const occ of subscriptionOccurrences(data, subsFrom, horizon)) {
     const sub = occ.subscription;
-    const viaCard = sub.paymentMethod === "credit_card";
+    if (sub.paymentMethod === "credit_card") continue;
     out.push({
       key: `sub:${occ.key}`,
       kind: "subscription",
@@ -1492,10 +1549,7 @@ export function upcomingPayments(
       accountId: sub.accountId,
       cardId: sub.cardId,
       subscriptionId: sub.id,
-      viaCard,
-      note: viaCard
-        ? "Vai para a fatura do cartão"
-        : occ.estimatedMain === null
+      note: occ.estimatedMain === null
           ? "Sem taxa de câmbio — valor estimado indisponível"
           : undefined,
     });
