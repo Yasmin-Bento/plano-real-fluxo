@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { todayISO, round2 } from "./format";
-import { jarBalance, normalizeName, validateCardData, paidStatementsTouched } from "./engine";
+import { jarBalance, normalizeName, validateCardData, paidStatementsTouched, plannedMovement } from "./engine";
 import { fetchReferenceRates, rateIsStale, rateKey } from "./rates";
 import type {
   Account,
@@ -191,6 +191,15 @@ export interface MovementEdit {
   notes?: string | undefined;
 }
 
+export interface PlannedActual {
+  amount: number;
+  date: string;
+  accountId: string;
+  description?: string | undefined;
+  categoryId?: string | undefined;
+  notes?: string | undefined;
+}
+
 interface FinanceContextValue {
   data: FinanceData;
   ready: boolean;
@@ -233,12 +242,10 @@ interface FinanceContextValue {
   removePlannedIncome: (month: string, id: string) => void;
   addPlannedExpense: (month: string, item: Omit<PlannedExpense, "id">) => void;
   removePlannedExpense: (month: string, id: string) => void;
-  markPlannedExpenseDone: (
-    month: string,
-    itemId: string,
-    actual: { amount: number; date: string; accountId: string; categoryId?: string | undefined },
-  ) => void;
-  unmarkPlannedExpense: (month: string, itemId: string) => void;
+  markPlannedIncomeDone: (month: string, itemId: string, actual: PlannedActual) => string | null;
+  markPlannedExpenseDone: (month: string, itemId: string, actual: PlannedActual) => string | null;
+  unmarkPlannedIncome: (month: string, itemId: string) => string | null;
+  unmarkPlannedExpense: (month: string, itemId: string) => string | null;
   /**
    * Substitui TODOS os dados por um backup já validado.
    * Só deve ser chamada depois de validação completa, confirmação explícita
@@ -335,6 +342,54 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return mov;
     };
 
+    const realizePlan = (month: string, itemId: string, kind: "income" | "expense", actual: PlannedActual): string | null => {
+      const list = kind === "income" ? "incomes" : "expenses";
+      const item = data.plans[month]?.[list].find((i) => i.id === itemId);
+      if (!item) return "Item planeado não encontrado.";
+      if (plannedMovement(data, item, kind)) return "Este item já foi realizado.";
+      if (!Number.isFinite(actual.amount) || round2(actual.amount) <= 0) return "Indique um valor real maior que zero.";
+      const parsed = new Date(`${actual.date}T00:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(actual.date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== actual.date)
+        return "Indique uma data real válida.";
+      if (actual.date > todayISO()) return "A data real não pode ser futura.";
+      if (!data.accounts.some((a) => a.id === actual.accountId && !a.archived)) return "Escolha uma conta ativa.";
+      if (actual.categoryId && !data.categories.some((c) => c.id === actual.categoryId && !c.archived)) return "Escolha uma categoria válida.";
+      const description = actual.description?.trim() ?? item.description;
+      if (!description) return "Indique a descrição.";
+      mutate((d) => {
+        const current = d.plans[month]?.[list].find((i) => i.id === itemId);
+        // Guard against multiple confirmations in the same render using the latest state.
+        if (!current || plannedMovement(d, current, kind)) return d;
+        const mov = addMovementInternal(d, {
+          type: kind, description, amount: round2(actual.amount), date: actual.date,
+          accountId: actual.accountId, categoryId: actual.categoryId,
+          notes: actual.notes?.trim() || undefined, plannedItemId: current.id,
+        });
+        current.movementId = mov.id;
+        return d;
+      });
+      return null;
+    };
+
+    const reversePlan = (month: string, itemId: string, kind: "income" | "expense"): string | null => {
+      const list = kind === "income" ? "incomes" : "expenses";
+      const item = data.plans[month]?.[list].find((i) => i.id === itemId);
+      if (!item) return "Item planeado não encontrado.";
+      const mov = plannedMovement(data, item, kind);
+      if (mov && (mov.receivableId || data.subscriptionPayments.some((p) => p.movementId === mov.id) ||
+        Object.values(data.plans).some((p) => [...p.incomes, ...p.expenses].some((i) => i.id !== itemId && i.movementId === mov.id))))
+        return "Este movimento tem outras ligações. Utilize o pagamento no módulo correspondente.";
+      mutate((d) => {
+        const current = d.plans[month]?.[list].find((i) => i.id === itemId);
+        if (!current) return d;
+        const linked = plannedMovement(d, current, kind);
+        if (linked && linked.id === mov?.id) d.movements = d.movements.filter((m) => m.id !== linked.id);
+        current.movementId = undefined;
+        return d;
+      });
+      return null;
+    };
+
     return {
       data,
       ready,
@@ -411,11 +466,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             d.movements = d.movements.filter((m) => m.receivableId !== mov.receivableId);
           }
           // Desligar de um item planeado.
-          if (mov?.plannedItemId) {
-            for (const plan of Object.values(d.plans)) {
-              plan.expenses = plan.expenses.map((e) =>
-                e.id === mov.plannedItemId ? { ...e, movementId: undefined } : e,
-              );
+          for (const plan of Object.values(d.plans)) {
+            for (const item of [...plan.incomes, ...plan.expenses]) {
+              if (item.movementId === id || item.id === mov?.plannedItemId) item.movementId = undefined;
             }
           }
           return d;
@@ -621,6 +674,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       removePlannedIncome: (month, id) =>
         mutate((d) => {
           const plan = getPlanDraft(d, month);
+          const item = plan.incomes.find((i) => i.id === id);
+          if (item && plannedMovement(d, item, "income")) return d;
           plan.incomes = plan.incomes.filter((i) => i.id !== id);
           return d;
         }),
@@ -633,38 +688,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         mutate((d) => {
           const plan = getPlanDraft(d, month);
           const item = plan.expenses.find((e) => e.id === id);
-          if (item?.movementId) {
-            d.movements = d.movements.filter((m) => m.id !== item.movementId);
-          }
+          if (item && plannedMovement(d, item, "expense")) return d;
           plan.expenses = plan.expenses.filter((e) => e.id !== id);
           return d;
         }),
-      markPlannedExpenseDone: (month, itemId, actual) =>
-        mutate((d) => {
-          const plan = getPlanDraft(d, month);
-          const item = plan.expenses.find((e) => e.id === itemId);
-          if (!item || item.movementId) return d;
-          const mov = addMovementInternal(d, {
-            type: "expense",
-            description: item.description,
-            amount: actual.amount,
-            date: actual.date,
-            accountId: actual.accountId,
-            categoryId: actual.categoryId ?? item.categoryId,
-            plannedItemId: item.id,
-          });
-          item.movementId = mov.id;
-          return d;
-        }),
-      unmarkPlannedExpense: (month, itemId) =>
-        mutate((d) => {
-          const plan = getPlanDraft(d, month);
-          const item = plan.expenses.find((e) => e.id === itemId);
-          if (!item?.movementId) return d;
-          d.movements = d.movements.filter((m) => m.id !== item.movementId);
-          item.movementId = undefined;
-          return d;
-        }),
+      markPlannedIncomeDone: (month, id, actual) => realizePlan(month, id, "income", actual),
+      markPlannedExpenseDone: (month, id, actual) => realizePlan(month, id, "expense", actual),
+      unmarkPlannedIncome: (month, id) => reversePlan(month, id, "income"),
+      unmarkPlannedExpense: (month, id) => reversePlan(month, id, "expense"),
 
       importData: (incoming) =>
         mutate(() => {

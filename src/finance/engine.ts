@@ -1265,15 +1265,21 @@ export interface MonthCashView {
  * "Livre para gastar" e "Previsões". Exclui receitas ligadas a um movimento
  * real (plannedItemId) e, no mês atual, as com data já passada.
  */
+export function plannedMovement(data: FinanceData, item: { id: string; movementId?: string | undefined }, kind: "income" | "expense"): Movement | undefined {
+  return data.movements.find((m) => m.type === kind &&
+    (m.plannedItemId === item.id || (m.id === item.movementId && (!m.plannedItemId || m.plannedItemId === item.id))));
+}
+
+export function plannedDifference(planned: number, actual: number): number {
+  return round2(actual - planned);
+}
+
 export function pendingPlannedIncome(data: FinanceData, month: string, today: string): number {
-  const received = new Set(
-    data.movements.filter((m) => m.type === "income" && m.plannedItemId).map((m) => m.plannedItemId),
-  );
   if (month < monthOf(today)) return 0;
   const isCurrent = month === monthOf(today);
   return round2(
     getPlan(data, month)
-      .incomes.filter((i) => !received.has(i.id) && (!isCurrent || !i.date || i.date >= today))
+      .incomes.filter((i) => !plannedMovement(data, i, "income") && (!isCurrent || !i.date || i.date >= today))
       .reduce((s, i) => s + i.amount, 0),
   );
 }
@@ -1515,7 +1521,7 @@ export function upcomingPayments(
     const plan = data.plans[key];
     if (!plan) continue;
     for (const e of plan.expenses) {
-      if (e.movementId || data.movements.some((m) => m.plannedItemId === e.id && m.type === "expense")) continue;
+      if (plannedMovement(data, e, "expense")) continue;
       const date = e.date ?? monthFirstDay(key);
       if (date > horizon) continue;
       out.push({

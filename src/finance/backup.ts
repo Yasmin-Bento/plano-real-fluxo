@@ -343,7 +343,7 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       err(`O movimento "${m.description}" não está ligado a um empréstimo válido.`);
     if (m.plannedItemId) {
       const found = Object.values(data.plans).some((p) =>
-        p.expenses.some((e) => e.id === m.plannedItemId),
+        [...p.incomes, ...p.expenses].some((e) => e.id === m.plannedItemId),
       );
       if (!found) warn(`O movimento "${m.description}" refere um item planeado que já não existe.`);
     }
@@ -370,7 +370,7 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
 
   // Planeamento.
   for (const plan of Object.values(data.plans)) {
-    for (const e of plan.expenses) {
+    for (const e of [...plan.incomes, ...plan.expenses]) {
       if (e.movementId && !movIds.has(e.movementId))
         warn(`O item planeado "${e.description}" (${plan.month}) refere um movimento inexistente.`);
       if (e.categoryId && !data.categories.some((c) => c.id === e.categoryId))

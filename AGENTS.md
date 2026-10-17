@@ -12,7 +12,7 @@
 ## Project rules
 
 - All financial calculations live in `src/finance/engine.ts` (pure functions over `FinanceData`); UI components must never recreate a formula, so there is one source of truth.
-- Account balances are always derived (`initialBalance` + movements), never stored, so edits and deletions recalculate automatically.
+- Balances derive from `initialBalance` + movements, never stored.
 - All financial state is persisted through `src/finance/store.tsx` (localStorage, single `FinanceData` object) so a database/auth layer can replace only that module later.
 - Never seed sample or demo financial records; only non-monetary configuration defaults (e.g. category names) may be pre-created.
 - Data-shape changes go through the idempotent `migrate()` in `src/finance/store.tsx` (additive only, with a one-time raw backup key), so saved real data is never lost or reset.
@@ -26,4 +26,5 @@
 - Cash projections use `projectedCardStatements` to augment actual statements with unconfirmed linked-card subscription occurrences by statement due date, converted to main currency; it never changes actual card debt, consumption, payment validation or persisted records.
 - Monthly opening balances ("saldo trazido") are always derived from movements before the month (`monthCarryover`), never stored, so historical edits propagate automatically.
 - Monthly projections and planning summaries derive from `monthCashView`; future openings use the preceding projected close, actual cash includes repayments/loans/statement payments, and budgets/reservations never reduce projected assets — this keeps Dashboard and planning reconciled without stored totals.
-- Consumption analytics use `consumptionRows` (expenses + card purchases at purchase date); statement payments, transfers, loans and jars are never consumption.
+- Consumption uses `consumptionRows`; settlements, transfers, loans and jars are excluded.
+- Plan realization uses validated store actions and the existing movement creator atomically; `plannedMovement` resolves links for history/forecasts, so deletion reopens plans. Dedicated settlements stay in their modules.
