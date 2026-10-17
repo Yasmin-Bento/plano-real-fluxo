@@ -1,5 +1,10 @@
 # Roadmap — Fase 3
 
+## Correção — assinaturas e faturas
+- [ ] Unificar previsões de assinaturas no cartão por fatura e vencimento, sem alterar registos
+- [ ] Distinguir pagamentos diretos e por cartão no Planeamento
+- [ ] Validar cálculos e ligações com dados fictícios isolados
+
 - [x] Modelo de dados aditivo (cartões, compras, pagamentos de faturas, definições)
 - [x] Moeda principal (lista ISO 4217 pesquisável; sem conversão)
 - [x] Cartões de Crédito: cartões, compras, prestações, faturas, pagamentos parciais/totais, Dashboard, Planeamento, backup e integridade
