@@ -744,9 +744,9 @@ export function totalCardDebt(data: FinanceData): number {
 export function statementsDueInMonth(
   data: FinanceData,
   month: string,
-): (Statement & { cardName: string })[] {
+): (Statement & { cardName: string; forecastAmount: number; missingRate: boolean })[] {
   const today = new Date().toISOString().slice(0, 10);
-  const out: (Statement & { cardName: string })[] = [];
+  const out: (Statement & { cardName: string; forecastAmount: number; missingRate: boolean })[] = [];
   for (const c of data.creditCards ?? []) {
     for (const st of projectedCardStatements(data, c, today, monthFirstDay(month), `${month}-31`)) {
       if (monthOf(st.dueDate) === month && st.total > 0) out.push({ ...st, cardName: c.name });
@@ -919,16 +919,24 @@ export function projectedCardStatements(
 ): (Statement & { forecastAmount: number; missingRate: boolean })[] {
   const byId = new Map<string, Statement & { forecastAmount: number; missingRate: boolean }>();
   for (const st of cardStatements(data, card, today)) {
-    const total = convertToMain(data, st.total, card.currency);
+    // Linked subscription confirmations can retain a currency different from
+    // the card. Prefer their actual main amount, including installment shares.
+    const amounts = st.items.map((item) => {
+      const payment = (data.subscriptionPayments ?? []).find((p) => p.cardPurchaseId === item.purchaseId);
+      if (payment?.amountMain && payment.amountMain > 0 && item.purchase.amount > 0)
+        return round2(payment.amountMain * item.amount / item.purchase.amount);
+      return convertToMain(data, item.amount, item.purchase.currency)?.value ?? null;
+    });
+    const total = round2(amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0));
     const paid = convertToMain(data, st.paid, card.currency);
     byId.set(st.id, {
       ...st,
-      total: total?.value ?? 0,
+      total,
       paid: paid?.value ?? 0,
-      remaining: round2(Math.max(0, (total?.value ?? 0) - (paid?.value ?? 0))),
+      remaining: round2(Math.max(0, total - (paid?.value ?? 0))),
       payments: st.payments.map((p) => ({ ...p, amount: convertToMain(data, p.amount, card.currency)?.value ?? 0 })),
       forecastAmount: 0,
-      missingRate: total === null || paid === null,
+      missingRate: amounts.some((amount) => amount === null) || paid === null,
     });
   }
   // Two preceding months cover a charge after closing with next-month due date.
