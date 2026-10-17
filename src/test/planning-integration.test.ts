@@ -65,7 +65,7 @@ describe("resumo financeiro integrado", () => {
   it("metas reservam dinheiro sem reduzir ativos ou fecho", () => {
     const d = fixture();
     d.goals.push({ id: "g", name: "Meta", targetAmount: 1000, currency: "EUR", priority: 1, status: "active", createdAt: "" });
-    d.jarMovements.push({ id: "j", goalId: "g", direction: "deposit", amount: 200, date: "2026-10-05", createdAt: "" });
+    d.jarMovements.push({ id: "j", goalId: "g", direction: "deposit", amount: 200, accountId: "b", date: "2026-10-05", createdAt: "" });
     expect(summary(d).reserved).toBe(300);
     expect(summary(d).actualCash).toBe(1000);
     expect(summary(d).expectedEndingPosition).toBe(2100);
