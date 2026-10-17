@@ -77,7 +77,7 @@ function Planeamento() {
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
 
   const plan = getPlan(data, month);
-  const summary = planSummary(data, month, currentMonthKey());
+  const summary = planSummary(data, month, todayISO());
   const cardDue = statementsDueInMonth(data, month);
   const subOccurrences = subscriptionOccurrences(data, `${month}-01`, addMonths(month, 1) + "-01").filter(
     (o) => o.date.slice(0, 7) === month,
@@ -106,10 +106,12 @@ function Planeamento() {
             value={summary.openingPosition}
             hint="dinheiro acessível no início do mês"
           />
-          <StatRow label="+ Receitas previstas" value={summary.expectedIncome} tone="positive" />
+          <StatRow label="+ Receitas realizadas" value={summary.realizedIncome} tone="positive" hint="inclui devoluções recebidas" />
+          <StatRow label="+ Receitas ainda previstas" value={summary.expectedIncome} tone="positive" />
+          <StatRow label="− Pagamentos realizados" value={-summary.realizedPayments} tone="negative" hint="inclui empréstimos e faturas pagas" />
           <StatRow
-            label="− Compromissos planeados"
-            value={-summary.plannedCommitments}
+            label="− Compromissos ainda pendentes"
+            value={-summary.pendingCommitments}
             tone="negative"
             hint={
               [
@@ -121,17 +123,12 @@ function Planeamento() {
             }
           />
           <StatRow
-            label="− Orçamento pessoal"
-            value={-summary.personalBudget}
-            tone="negative"
-          />
-          <StatRow
             label="= Posição final prevista"
             value={summary.expectedEndingPosition}
             strong
           />
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-border px-4 py-3">
             <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">
               Reservado
@@ -145,7 +142,7 @@ function Planeamento() {
           </div>
           <div className="rounded-xl border border-primary/30 bg-accent/60 px-4 py-3">
             <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">
-              Livre para gastar
+              Livre para gastar agora
             </p>
             <p className="mt-1 font-display text-xl font-semibold tabular-nums">
               {formatEUR(summary.freeToSpend)}
@@ -153,6 +150,11 @@ function Planeamento() {
             <p className="mt-1 text-xs text-muted-foreground">
               Dinheiro agora − reservado − compromissos ainda não pagos.
             </p>
+          </div>
+          <div className="rounded-xl border border-border px-4 py-3">
+            <p className="text-xs uppercase tracking-[0.12em] text-muted-foreground">Livre para gastar previsto</p>
+            <p className="mt-1 font-display text-xl font-semibold tabular-nums">{formatEUR(summary.projectedFreeToSpend)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Posição final prevista − reservado.</p>
           </div>
         </div>
       </Panel>
