@@ -21,6 +21,8 @@ export const Route = createFileRoute("/cartoes/$cardId")({
       { title: "Cartão — Cartões de Crédito — Finanças" },
       { name: "description", content: "Faturas, compras, prestações e pagamentos de um cartão de crédito." },
       { property: "og:title", content: "Cartão de crédito — Finanças" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { property: "og:description", content: "Detalhe de faturas e pagamentos do cartão." },
     ],
   }),

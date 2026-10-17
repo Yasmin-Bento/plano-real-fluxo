@@ -36,6 +36,8 @@ export const Route = createFileRoute("/")({
           "Centro de controlo financeiro: dinheiro agora, livre para gastar, próximos pagamentos, previsões, metas e onde mais gasta.",
       },
       { property: "og:title", content: "Dashboard — Finanças" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       {
         property: "og:description",
         content: "Dinheiro agora, livre para gastar, pagamentos, metas e consumo por categoria.",
@@ -461,7 +463,8 @@ function ForecastCard({ month }: { month: string }) {
   // Mesma fonte que o Balanço real: monthCashView.
   const v = monthCashView(data, month, today);
   const isPast = month < currentMonthKey();
-  const current = v.accountsTotal;
+  const isFuture = month > currentMonthKey();
+  const current = isFuture ? v.remaining : v.accountsTotal;
   const max = Math.max(current + v.futureIn, v.projectedEnd, 1);
   const pctOf = (n: number) => `${Math.max(0, Math.min(100, (n / max) * 100))}%`;
   const keep = Math.max(0, Math.min(current, v.projectedEnd));
@@ -473,7 +476,7 @@ function ForecastCard({ month }: { month: string }) {
           Previsões
         </CardTitle>
         <DetailButton label="Ver cálculo da previsão">
-          <DetailRow label="Saldo atual (contas acessíveis)" value={current} />
+          <DetailRow label={isFuture ? "Saldo inicial previsto + movimentos realizados" : "Saldo atual (contas acessíveis)"} value={current} />
           <DetailRow label="Entradas futuras esperadas" value={v.futureIn} />
           <DetailRow label="Saídas futuras previstas" value={-v.futureOut} />
           <DetailRow label="Saldo previsto no fim do mês" value={v.projectedEnd} strong />
@@ -500,7 +503,7 @@ function ForecastCard({ month }: { month: string }) {
       </div>
 
       <div className="mt-3 space-y-1 text-sm">
-        <DetailRow label="Saldo atual" value={current} />
+        <DetailRow label={isFuture ? "Saldo base previsto" : "Saldo atual"} value={current} />
         <DetailRow label="Entradas futuras" value={v.futureIn} signed />
         <DetailRow label="Saídas futuras" value={-v.futureOut} signed />
       </div>

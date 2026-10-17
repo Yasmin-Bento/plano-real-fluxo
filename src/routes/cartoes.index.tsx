@@ -13,6 +13,8 @@ export const Route = createFileRoute("/cartoes/")({
       { title: "Cartões de Crédito — Finanças" },
       { name: "description", content: "Limites, faturas, prestações e pagamentos dos seus cartões de crédito." },
       { property: "og:title", content: "Cartões de Crédito — Finanças" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { property: "og:description", content: "Dívida, crédito disponível e faturas de cada cartão." },
     ],
   }),

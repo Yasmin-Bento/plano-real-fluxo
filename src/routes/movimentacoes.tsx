@@ -44,6 +44,8 @@ export const Route = createFileRoute("/movimentacoes")({
           "Registe despesas, receitas, transferências internas, empréstimos e devoluções com atualização automática dos saldos.",
       },
       { property: "og:title", content: "Movimentações — Finanças" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       {
         property: "og:description",
         content: "O histórico real do seu dinheiro, mês a mês.",
