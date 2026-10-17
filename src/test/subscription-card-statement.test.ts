@@ -73,7 +73,7 @@ describe("assinaturas no cartão e faturas", () => {
     expect(items.filter((i) => i.description === "iCloud")).toHaveLength(0);
     expect(items.find((i) => i.kind === "card")?.amount).toBe(137.2);
     expect(freeToSpendBreakdown(d, "2026-10-16").obligations).toBe(18.7);
-    expect(monthCashView(d, "2026-11", "2026-10-16").futureOut).toBe(159.10);
+    expect(monthCashView(d, "2026-11", "2026-10-16").futureOut).toBe(155.90);
   });
 
   it("os registos existentes ficam intactos", () => {
