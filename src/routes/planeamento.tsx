@@ -171,6 +171,7 @@ function Planeamento() {
                 <span className="text-xs text-muted-foreground">vence {formatDate(st.dueDate)}</span>
                 <span className="tabular-nums">
                   {formatEUR(st.total)}
+                  {st.missingRate ? <span className="ml-1 text-xs text-destructive">Sem taxa de câmbio — previsão incompleta</span> : null}
                   {st.paid > 0.005 ? <span className="text-xs text-muted-foreground"> · falta {formatEUR(st.remaining)}</span> : null}
                 </span>
               </li>

@@ -1524,7 +1524,7 @@ export function upcomingPayments(
 
   // 2. Faturas de cartão por liquidar (obrigação única por fatura).
   for (const card of data.creditCards ?? []) {
-    for (const st of projectedCardStatements(data, card, today, subsFrom, horizon)) {
+    for (const st of projectedCardStatements(data, card, today, monthFirstDay(monthOf(subsFrom)), horizon)) {
       if (st.remaining <= 0.005) continue;
       if (st.dueDate > horizon) continue;
       out.push({
