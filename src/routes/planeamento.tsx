@@ -15,9 +15,7 @@ import {
 } from "@/finance/format";
 import { useFinance } from "@/finance/store";
 import {
-  EmptyState,
   Field,
-  Money,
   MonthNav,
   PageHeader,
   Panel,
@@ -166,6 +164,7 @@ function Planeamento() {
                   {st.missingRate ? <span className="ml-1 text-xs text-destructive">Sem taxa de câmbio — previsão incompleta</span> : null}
                   {st.paid > 0.005 ? <span className="text-xs text-muted-foreground"> · falta {formatEUR(st.remaining)}</span> : null}
                 </span>
+                <Link to="/cartoes/$cardId" params={{ cardId: st.cardId }} className="text-xs text-primary underline">Pagar fatura</Link>
               </li>
             ))}
           </ul>
@@ -196,6 +195,7 @@ function Planeamento() {
                     <span className="text-xs text-muted-foreground"> · ≈ {formatEUR(o.estimatedMain)}</span>
                   ) : null}
                 </span>
+                <Link to="/assinaturas" className="text-xs text-primary underline">Confirmar pagamento</Link>
               </li>
             ))}
           </ul>
