@@ -145,7 +145,11 @@ describe("assinaturas e livre para gastar", () => {
     d.subscriptions.push({ ...common, id: "deb", name: "Ginásio", paymentMethod: "debit", accountId: "b", amount: 30 });
     const f = freeToSpendBreakdown(d, "2026-10-16");
     expect(f.subscriptionObligations).toBe(30);
-    expect(f.availableNow).toBe(2000 - 30);
+    // Setembro no cartão vence em outubro: reserva-se a fatura, não a
+    // cobrança de outubro (que vence em novembro). O banco continua intacto.
+    expect(f.cardObligations).toBe(10);
+    expect(f.availableNow).toBe(2000 - 30 - 10);
+    expect(moneyNow(d).total).toBe(2000);
   });
 
   it("assinatura confirmada não volta a aparecer nem é contada duas vezes no consumo", () => {
