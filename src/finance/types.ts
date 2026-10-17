@@ -83,6 +83,10 @@ export interface PlannedIncome {
   description: string;
   amount: number;
   date?: string | undefined;
+  categoryId?: string | undefined;
+  accountId?: string | undefined;
+  notes?: string | undefined;
+  movementId?: string | undefined;
 }
 
 export interface PlannedExpense {
@@ -91,6 +95,8 @@ export interface PlannedExpense {
   amount: number;
   date?: string | undefined;
   categoryId?: string | undefined;
+  accountId?: string | undefined;
+  notes?: string | undefined;
   /** Movimento real criado quando foi marcado como realizado. */
   movementId?: string | undefined;
 }

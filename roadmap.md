@@ -18,6 +18,8 @@
 - [ ] Cloud/autenticação/espaços partilhados — fase futura, não ativar
 
 # Roadmap — Fase 4
+- [x] Realizar receitas e despesas planeadas com valor/data reais, histórico e ligações estáveis
+- [x] Validar duplicação, edição, anulação e integração com dados isolados
 - [x] Integrar resumo mensal realizado/pendente e disponibilidade com os cálculos partilhados
 - [x] Validar reconciliação, continuidade e preservação com dados isolados
 - [x] Menu lateral (expandir/recolher, gaveta no telemóvel)

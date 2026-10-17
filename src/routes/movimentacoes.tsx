@@ -53,8 +53,9 @@ export const Route = createFileRoute("/movimentacoes")({
     ],
   }),
   validateSearch: (raw: Record<string, unknown>): MovSearch => {
-    const s = raw as { categoryId?: unknown; accountId?: unknown; from?: unknown; to?: unknown; cards?: unknown };
+    const s = raw as { categoryId?: unknown; accountId?: unknown; from?: unknown; to?: unknown; cards?: unknown; movementId?: unknown };
     return {
+    movementId: typeof s.movementId === "string" ? s.movementId : undefined,
     categoryId: typeof s.categoryId === "string" ? s.categoryId : undefined,
     accountId: typeof s.accountId === "string" ? s.accountId : undefined,
     from: typeof s.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.from) ? s.from : undefined,
@@ -66,6 +67,7 @@ export const Route = createFileRoute("/movimentacoes")({
 });
 
 interface MovSearch {
+  movementId?: string | undefined;
   categoryId?: string | undefined;
   accountId?: string | undefined;
   from?: string | undefined;
@@ -104,7 +106,7 @@ function Movimentacoes() {
 
   const accounts = accountsWithBalances(data);
   const categories = data.categories.filter((c) => !c.archived);
-  const movements = filterMovements(data, filter);
+  const movements = search.movementId ? data.movements.filter((m) => m.id === search.movementId) : filterMovements(data, filter);
   const totals = movementTotals(movements);
   const hasCards = (data.creditCards ?? []).length > 0;
   const cardRows = showCards && hasCards ? filterCardActivity(data, filter) : [];
@@ -420,6 +422,7 @@ function Movimentacoes() {
       )}
 
       <Panel title="Filtros">
+        {search.movementId ? <Link to="/movimentacoes" search={{ from: search.from, to: search.to }} className="mb-3 block text-sm text-primary underline">Ver todos os movimentos deste período</Link> : null}
         <MovementFilterBar state={fState} setState={setFState} reset={reset} />
         {hasCards ? (
           <label className="mt-3 flex items-center gap-2 text-sm">
