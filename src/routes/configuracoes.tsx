@@ -24,6 +24,8 @@ export const Route = createFileRoute("/configuracoes")({
         content: "Crie contas bancárias, cofrinhos, dinheiro físico, saldos restritos e categorias.",
       },
       { property: "og:title", content: "Configurações — Finanças" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       {
         property: "og:description",
         content: "Gestão de contas, cofrinhos, saldos restritos e categorias.",
