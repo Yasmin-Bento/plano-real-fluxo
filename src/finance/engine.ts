@@ -1282,6 +1282,23 @@ export interface MonthCashView {
  * Transferências internas entre contas acessíveis são neutras; compras no
  * cartão não saem da conta (só o pagamento da fatura).
  */
+/**
+ * Receitas planeadas ainda por receber num mês — fonte única usada por
+ * "Livre para gastar" e "Previsões". Exclui receitas ligadas a um movimento
+ * real (plannedItemId) e, no mês atual, as com data já passada.
+ */
+export function pendingPlannedIncome(data: FinanceData, month: string, today: string): number {
+  const received = new Set(
+    data.movements.filter((m) => m.type === "income" && m.plannedItemId).map((m) => m.plannedItemId),
+  );
+  const isCurrent = month === monthOf(today);
+  return round2(
+    getPlan(data, month)
+      .incomes.filter((i) => !received.has(i.id) && (!isCurrent || !i.date || i.date >= today))
+      .reduce((s, i) => s + i.amount, 0),
+  );
+}
+
 export function monthCashView(data: FinanceData, month: string, today: string): MonthCashView {
   const start = monthFirstDay(month);
   const end = monthFirstDay(addMonths(month, 1));
@@ -1313,7 +1330,7 @@ export function monthCashView(data: FinanceData, month: string, today: string): 
   let futureOut = 0;
   if (compareMonths(month, current) >= 0) {
     const plan = planSummary(data, month, current);
-    futureIn = round2(Math.max(0, plan.expectedIncome - income));
+    futureIn = pendingPlannedIncome(data, month, today);
     futureOut = round2(Math.max(0, plan.pendingCommitments));
   }
   return {
@@ -1625,11 +1642,7 @@ export function freeToSpendBreakdown(data: FinanceData, today: string): FreeToSp
   );
   const obligations = round2(planObligations + cardObligations + subscriptionObligations);
 
-  const expectedIncome = round2(
-    plan.incomes
-      .filter((i) => !i.date || i.date >= today)
-      .reduce((s, i) => s + i.amount, 0),
-  );
+  const expectedIncome = pendingPlannedIncome(data, month, today);
 
   const availableNow = round2(accessible - jarReserved - buffer - obligations);
   const availableForecast = round2(availableNow + expectedIncome);
