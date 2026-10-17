@@ -18,8 +18,8 @@
 - [ ] Cloud/autenticação/espaços partilhados — fase futura, não ativar
 
 # Roadmap — Fase 4
-- [ ] Integrar resumo mensal realizado/pendente e disponibilidade com os cálculos partilhados
-- [ ] Validar reconciliação, continuidade e preservação com dados isolados
+- [x] Integrar resumo mensal realizado/pendente e disponibilidade com os cálculos partilhados
+- [x] Validar reconciliação, continuidade e preservação com dados isolados
 - [x] Menu lateral (expandir/recolher, gaveta no telemóvel)
 - [x] Dashboard visual (dinheiro agora, livre para gastar + cálculo, próximos pagamentos, previsões, metas, balanço real, donut por categoria com filtros)
 - [x] Saldo trazido do mês anterior derivado automaticamente; correções históricas propagam

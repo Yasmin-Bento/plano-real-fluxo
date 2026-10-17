@@ -5,7 +5,7 @@ import { emptyData, emptyPlan } from "@/finance/types";
 import { planSummary } from "@/finance/engine";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
-it("confirmation et annulation du plan conservent une seule sortie liée", async () => {
+it("confirmar e anular o plano mantém uma única saída ligada", async () => {
   const d = emptyData();
   d.accounts.push({ id: "b", name: "Banco fictício", type: "bank", initialBalance: 1000, createdAt: "" });
   d.plans["2026-10"] = { ...emptyPlan("2026-10"), expenses: [{ id: "e", description: "Despesa fictícia", amount: 100 }] };

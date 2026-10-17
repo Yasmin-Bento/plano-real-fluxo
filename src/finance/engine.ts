@@ -295,11 +295,8 @@ export function expectedOpeningPosition(
   currentMonth: string,
   depth = 0,
 ): number {
-  if (compareMonths(month, currentMonth) <= 0 || depth > 24) {
-    return moneyNow(data, monthFirstDay(month)).total;
-  }
-  const prev = addMonths(month, -1);
-  return planSummary(data, prev, currentMonth, depth + 1).expectedEndingPosition;
+  const today = currentMonth.length > 7 ? currentMonth : monthFirstDay(currentMonth);
+  return monthCashView(data, month, today, depth).carriedIn;
 }
 
 export function planSummary(
