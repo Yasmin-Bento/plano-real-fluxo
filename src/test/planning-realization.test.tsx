@@ -2,7 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceProvider, useFinance } from "@/finance/store";
 import { emptyData, emptyPlan } from "@/finance/types";
-import { accountBalance, freeToSpendBreakdown, monthCashView, movementTotals, pendingPlannedIncome, plannedDifference, plannedMovement, planSummary } from "@/finance/engine";
+import { accountsWithBalances, freeToSpendBreakdown, monthCashView, movementTotals, pendingPlannedIncome, plannedDifference, plannedMovement, planSummary } from "@/finance/engine";
 import { buildBackup, validateBackup } from "@/finance/backup";
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-10-17T12:00:00Z")); });
@@ -39,6 +39,7 @@ async function setup() {
 }
 const actual = { amount: 95, date: "2026-10-16", accountId: "w", categoryId: "cat", description: "Ordenado recebido", notes: "Valor confirmado" };
 const monthly = (d: ReturnType<typeof emptyData>) => planSummary(d, "2026-10", "2026-10-17");
+const balance = (d: ReturnType<typeof emptyData>, id: string) => accountsWithBalances(d).find((a) => a.id === id)?.balance;
 
 describe("realização integrada de planos", () => {
   it("cria receita real com IDs recíprocos", async () => {
@@ -65,8 +66,8 @@ describe("realização integrada de planos", () => {
   it("credita apenas a conta escolhida", async () => {
     const { result } = await setup();
     act(() => { result.current.markPlannedIncomeDone("2026-10", "i", actual); });
-    expect(accountBalance(result.current.data, "w")).toBe(95);
-    expect(accountBalance(result.current.data, "b")).toBe(520);
+    expect(balance(result.current.data, "w")).toBe(95);
+    expect(balance(result.current.data, "b")).toBe(520);
   });
   it("entra no histórico comum de Movimentações", async () => {
     const { result } = await setup();
@@ -108,7 +109,7 @@ describe("realização integrada de planos", () => {
   it("paga despesa ordinária com valor real e elimina compromisso", async () => {
     const { result } = await setup();
     act(() => expect(result.current.markPlannedExpenseDone("2026-10", "e", { ...actual, amount: 45, accountId: "b" })).toBeNull());
-    expect(accountBalance(result.current.data, "b")).toBe(475);
+    expect(balance(result.current.data, "b")).toBe(475);
     expect(monthly(result.current.data).pendingCommitments).toBe(0);
     expect(monthly(result.current.data).realizedPayments).toBe(45);
     expect(result.current.data.plans["2026-10"]?.expenses[0]?.amount).toBe(50);
@@ -132,7 +133,7 @@ describe("realização integrada de planos", () => {
     act(() => { result.current.unmarkPlannedIncome("2026-10", "i"); });
     expect(result.current.data.movements).toEqual(original.movements);
     expect(monthly(result.current.data).expectedIncome).toBe(100);
-    expect(accountBalance(result.current.data, "w")).toBe(0);
+    expect(balance(result.current.data, "w")).toBe(0);
   });
   it("preserva registos existentes e recarrega ligação persistida", async () => {
     const { result, original, unmount } = await setup();
@@ -151,8 +152,8 @@ describe("realização integrada de planos", () => {
     const mov = result.current.data.movements.find((m) => m.plannedItemId === "i");
     if (!mov) throw new Error("Movimento em falta");
     act(() => expect(result.current.editMovement(mov.id, { amount: 90, date: "2026-10-15", accountId: "b" })).toBeNull());
-    expect(accountBalance(result.current.data, "b")).toBe(610);
-    expect(accountBalance(result.current.data, "w")).toBe(0);
+    expect(balance(result.current.data, "b")).toBe(610);
+    expect(balance(result.current.data, "w")).toBe(0);
     expect(monthly(result.current.data).expectedIncome).toBe(0);
     expect(result.current.data.movements.find((m) => m.id === mov.id)).toMatchObject({ plannedItemId: "i", amount: 90, date: "2026-10-15" });
   });
