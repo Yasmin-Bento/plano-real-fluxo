@@ -18,6 +18,10 @@
 - [ ] Cloud/autenticação/espaços partilhados — fase futura, não ativar
 
 # Roadmap — Fase 4
+- [ ] Integrar planos mensais de reservas de metas com aprovação explícita e gestão partilhada
+- [ ] Efetivar reservas e pagar despesas financiadas por metas atomicamente, com edição/anulação segura
+- [ ] Integrar disponibilidade mensal e cobertura real/prevista no Dashboard, backup e integridade
+- [ ] Validar os 18 cenários com dados isolados e percursos no navegador
 - [x] Realizar receitas e despesas planeadas com valor/data reais, histórico e ligações estáveis
 - [x] Validar duplicação, edição, anulação e integração com dados isolados
 - [x] Integrar resumo mensal realizado/pendente e disponibilidade com os cálculos partilhados
