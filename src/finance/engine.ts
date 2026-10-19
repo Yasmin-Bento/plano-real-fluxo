@@ -10,6 +10,8 @@ import type {
   CreditCard,
   FinanceData,
   Goal,
+  GoalReservation,
+  PlannedExpense,
   MonthPlan,
   Movement,
   MovementType,
@@ -310,8 +312,10 @@ export function planSummary(
   const view = monthCashView(data, month, today, depth);
   const historical = month < monthOf(today);
   const cardDue = statementsDueInMonth(data, month);
-  const reserved = round2(plan.reserved + totalJarReserved(data));
-  const actualCash = moneyNow(data).total;
+  const allocation = monthGoalAllocation(data, month, today);
+  const reserved = round2(plan.reserved + allocation.actualReserved);
+  const spending = freeToSpendBreakdown(data, today, month);
+  const actualCash = spending.accessible;
   return {
     month,
     openingPosition: view.carriedIn,
@@ -326,8 +330,8 @@ export function planSummary(
     reserved,
     personalBudget: round2(plan.personalBudget),
     expectedEndingPosition: view.projectedEnd,
-    freeToSpend: round2(actualCash - reserved - view.futureOut),
-    projectedFreeToSpend: round2(view.projectedEnd - reserved),
+    freeToSpend: spending.availableNow,
+    projectedFreeToSpend: spending.availableForecast,
   };
 }
 
@@ -959,18 +963,106 @@ export function subscriptionPlanningLabel(data: FinanceData, occ: SubscriptionOc
 /* ------------------------------------------------------------ metas ------- */
 
 /** Saldo do jarro virtual de uma meta (depósitos − levantamentos). */
-export function jarBalance(data: FinanceData, goalId: string): number {
+export function jarBalance(data: FinanceData, goalId: string, before?: string, accountId?: string): number {
   return round2(
     (data.jarMovements ?? [])
-      .filter((j) => j.goalId === goalId)
+      .filter((j) => j.goalId === goalId && (!before || j.date < before) && (!accountId || j.accountId === accountId))
       .reduce((s, j) => s + (j.direction === "deposit" ? j.amount : -j.amount), 0),
   );
 }
 
+/** Sugestão apenas: meses anteriores ao prazo, distribuição exata em cêntimos. */
+export function suggestedGoalReservations(target: number, saved: number, start: string, deadline: string): { month: string; amount: number }[] {
+  if (!/^\d{4}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(deadline) || !Number.isFinite(target) || !Number.isFinite(saved)) return [];
+  const months: string[] = [];
+  for (let m = start; m < monthOf(deadline) && months.length < 600; m = addMonths(m, 1)) months.push(m);
+  if (!months.length) return [];
+  const cents = Math.round(Math.max(0, target - saved) * 100);
+  const each = Math.floor(cents / months.length);
+  return months.map((month, i) => ({ month, amount: (each + (i < cents % months.length ? 1 : 0)) / 100 }));
+}
+
+export function reservationActual(data: FinanceData, entry: GoalReservation) {
+  return (data.jarMovements ?? []).find((j) => j.id === entry.jarMovementId && j.reservationId === entry.id && j.direction === "deposit");
+}
+
+export function goalReservationRows(data: FinanceData, month?: string) {
+  return data.goals.flatMap((goal) => (goal.reservations ?? []).filter((r) => !month || r.month === month).map((entry) => {
+    const actual = reservationActual(data, entry);
+    return { goal, entry, actual, difference: round2(entry.amount - (actual?.amount ?? 0)) };
+  })).sort((a, b) => a.entry.month.localeCompare(b.entry.month) || a.entry.id.localeCompare(b.entry.id));
+}
+
+/** Allocation is deterministic by due date/id: the same jar cannot cover two bills. */
+export function goalExpenseCoverage(data: FinanceData, today: string) {
+  const cutoff = today + "~";
+  const actual = new Map(data.goals.map((g) => [g.id, Math.max(0, jarBalance(data, g.id, cutoff))]));
+  const projected = new Map(actual);
+  const schedules = goalReservationRows(data).filter((r) => !r.actual && r.entry.month >= monthOf(today));
+  const expenses = Object.values(data.plans).flatMap((p) => p.expenses.filter((e) => e.goalId && !plannedMovement(data, e, "expense")).map((expense) => ({ expense, month: p.month, date: expense.date ?? clampedDate(p.month, 31) })))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.expense.id.localeCompare(b.expense.id));
+  const used = new Set<string>();
+  return expenses.map(({ expense, month, date }) => {
+    const goalId = expense.goalId ?? "";
+    for (const r of schedules) {
+      if (r.goal.id === goalId && r.entry.month <= monthOf(date) && !used.has(r.entry.id)) {
+        projected.set(goalId, round2((projected.get(goalId) ?? 0) + r.entry.amount));
+        used.add(r.entry.id);
+      }
+    }
+    const actualAvailable = actual.get(goalId) ?? 0;
+    const projectedAvailable = projected.get(goalId) ?? 0;
+    const covered = round2(Math.min(expense.amount, actualAvailable));
+    const expectedCovered = round2(Math.min(expense.amount, projectedAvailable));
+    actual.set(goalId, round2(actualAvailable - covered));
+    projected.set(goalId, round2(projectedAvailable - expectedCovered));
+    return { expenseId: expense.id, goalId, month, date, amount: expense.amount, actualAvailable, covered, uncovered: round2(expense.amount - covered), plannedFuture: round2(Math.max(0, projectedAvailable - actualAvailable)), expectedCovered, expectedUncovered: round2(expense.amount - expectedCovered) };
+  });
+}
+
+export function goalPaymentFunding(data: FinanceData, goalId: string, accountId: string, amount: number, use: number, date: string) {
+  const available = Math.max(0, jarBalance(data, goalId, date + "~", accountId));
+  return { available, use: round2(use), uncovered: round2(Math.max(0, amount - use)), difference: round2(amount - use) };
+}
+
+/** Project existing allocations, approved reservations and their consumption, never cash outflows. */
+export function monthGoalAllocation(data: FinanceData, month: string, today: string) {
+  const current = monthOf(today);
+  const end = monthFirstDay(addMonths(month, 1));
+  const cutoff = month < current ? end : today + "~";
+  const actualReserved = totalJarReserved(data, cutoff);
+  if (month < current) return { actualReserved, carriedReserved: actualReserved, plannedReservations: 0, coveredPayments: 0, projectedReserved: actualReserved };
+  const balances = new Map(data.goals.map((g) => [g.id, Math.max(0, jarBalance(data, g.id, cutoff))]));
+  let carriedReserved = actualReserved;
+  let plannedReservations = 0;
+  let coveredPayments = 0;
+  const coverage = goalExpenseCoverage(data, today);
+  for (let m = current, n = 0; m <= month && n < 600; m = addMonths(m, 1), n++) {
+    if (m === month) carriedReserved = round2([...balances.values()].reduce((a, b) => a + b, 0));
+    for (const r of goalReservationRows(data, m).filter((r) => !r.actual)) {
+      balances.set(r.goal.id, round2((balances.get(r.goal.id) ?? 0) + r.entry.amount));
+      if (m === month) plannedReservations = round2(plannedReservations + r.entry.amount);
+    }
+    for (const c of coverage.filter((c) => c.month === m || (m === current && c.month < current))) {
+      const covered = round2(Math.min(c.amount, balances.get(c.goalId) ?? 0));
+      balances.set(c.goalId, round2((balances.get(c.goalId) ?? 0) - covered));
+      if (m === month) coveredPayments = round2(coveredPayments + covered);
+    }
+  }
+  return { actualReserved, carriedReserved, plannedReservations, coveredPayments, projectedReserved: round2([...balances.values()].reduce((a, b) => a + b, 0)) };
+}
+
+export function goalPlanProgress(data: FinanceData, goal: Goal, today: string) {
+  const saved = Math.max(0, jarBalance(data, goal.id, today + "~"));
+  const pending = (goal.reservations ?? []).filter((r) => !reservationActual(data, r) && r.month >= monthOf(today) && (!goal.deadline || r.month < monthOf(goal.deadline)));
+  const planned = round2(pending.reduce((s, r) => s + r.amount, 0));
+  return { saved, planned, projected: round2(saved + planned), shortfall: round2(Math.max(0, goal.targetAmount - saved - planned)), complete: saved + planned >= goal.targetAmount };
+}
+
 /** Total reservado em jarros virtuais (dinheiro que continua nas contas). */
-export function totalJarReserved(data: FinanceData): number {
+export function totalJarReserved(data: FinanceData, before?: string): number {
   return round2(
-    (data.goals ?? []).reduce((s, g) => s + Math.max(0, jarBalance(data, g.id)), 0),
+    (data.goals ?? []).reduce((s, g) => s + Math.max(0, jarBalance(data, g.id, before)), 0),
   );
 }
 
@@ -1586,6 +1678,9 @@ export interface FreeToSpendBreakdown {
   accessible: number;
   /** Reservado em jarros virtuais de metas. */
   jarReserved: number;
+  plannedReservations: number;
+  coveredPayments: number;
+  projectedReserved: number;
   /** Almofada de segurança definida no plano do mês. */
   buffer: number;
   /** Obrigações até ao fim do período considerado (saídas de caixa). */
@@ -1616,18 +1711,19 @@ export interface FreeToSpendBreakdown {
  * no valor previsto. Faturas de cartão entram uma única vez (valor em falta),
  * e assinaturas de cartão não são subtraídas outra vez.
  */
-export function freeToSpendBreakdown(data: FinanceData, today: string): FreeToSpendBreakdown {
-  const month = monthOf(today);
+export function freeToSpendBreakdown(data: FinanceData, today: string, month = monthOf(today)): FreeToSpendBreakdown {
   const plan = getPlan(data, month);
   const end = new Date(`${monthFirstDay(addMonths(month, 1))}T00:00:00Z`);
   end.setUTCDate(end.getUTCDate() - 1);
   const horizon = end.toISOString().slice(0, 10);
 
-  const accessible = moneyNow(data).total;
-  const jarReserved = totalJarReserved(data);
+  const view = monthCashView(data, month, today);
+  const allocation = monthGoalAllocation(data, month, today);
+  const accessible = month === monthOf(today) ? moneyNow(data, today + "~").total : view.remaining;
+  const jarReserved = allocation.carriedReserved;
   const buffer = round2(plan.reserved);
 
-  const items = upcomingPayments(data, today, horizon, monthFirstDay(month));
+  const items = month < monthOf(today) ? [] : upcomingPayments(data, today, horizon, monthFirstDay(month)).filter((i) => month === monthOf(today) || i.date >= monthFirstDay(month));
   const planObligations = round2(
     items.filter((i) => i.kind === "plan").reduce((s, i) => s + i.amount, 0),
   );
@@ -1642,12 +1738,15 @@ export function freeToSpendBreakdown(data: FinanceData, today: string): FreeToSp
 
   const expectedIncome = pendingPlannedIncome(data, month, today);
 
-  const availableNow = round2(accessible - jarReserved - buffer - obligations);
+  const availableNow = round2(accessible - jarReserved - buffer - allocation.plannedReservations - obligations + allocation.coveredPayments);
   const availableForecast = round2(availableNow + expectedIncome);
   const base = round2(accessible - jarReserved);
   return {
     accessible,
     jarReserved,
+    plannedReservations: allocation.plannedReservations,
+    coveredPayments: allocation.coveredPayments,
+    projectedReserved: allocation.projectedReserved,
     buffer,
     obligations,
     cardObligations,

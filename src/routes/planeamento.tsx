@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Modal, ghostBtn, primaryBtn } from "@/components/finance/dialogs";
 import { toast } from "sonner";
 import { addMonths, getPlan, planSummary, statementsDueInMonth, subscriptionOccurrences, subscriptionPlanningLabel } from "@/finance/engine";
+import { GoalReservationList } from "@/components/finance/goal-reservations";
+import { Button } from "@/components/ui/button";
 import { PlannedItems } from "@/components/finance/plan-realization";
 import {
   currentMonthKey,
@@ -65,6 +67,7 @@ function Planeamento() {
   const [expAmount, setExpAmount] = useState("");
   const [expDate, setExpDate] = useState("");
   const [expCategory, setExpCategory] = useState("");
+  const [expGoal, setExpGoal] = useState("");
   const [editItem, setEditItem] = useState<{ kind: "income" | "expense"; id: string } | null>(null);
 
   if (!ready) return <p className="text-sm text-muted-foreground">A carregar…</p>;
@@ -202,6 +205,8 @@ function Planeamento() {
         </Panel>
       ) : null}
 
+      <Panel title="Reservas para metas"><GoalReservationList month={month} /></Panel>
+
       {/* RESERVADO E ORÇAMENTO */}
       <Panel title="Reserva e orçamento pessoal">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -318,6 +323,7 @@ function Planeamento() {
             </select>
           </Field>
         </div>
+        <div className="mt-3"><GoalFundingField value={expGoal} onChange={setExpGoal} /></div>
         <button
           type="button"
           onClick={() => {
@@ -328,7 +334,9 @@ function Planeamento() {
               amount: v,
               date: expDate || undefined,
               categoryId: expCategory || undefined,
+              goalId: expGoal || undefined,
             });
+            setExpGoal("");
             setExpDesc("");
             setExpAmount("");
             setExpDate("");
@@ -370,15 +378,16 @@ function PlannedEditDialog({
   onSave,
 }: {
   kind: "income" | "expense";
-  item: { description: string; amount: number; date?: string | undefined; categoryId?: string | undefined } | undefined;
+  item: { description: string; amount: number; date?: string | undefined; categoryId?: string | undefined; goalId?: string | undefined } | undefined;
   categories: { id: string; name: string }[];
   onClose: () => void;
-  onSave: (p: { description: string; amount: number; date: string | undefined; categoryId?: string | undefined }) => void;
+  onSave: (p: { description: string; amount: number; date: string | undefined; categoryId?: string | undefined; goalId?: string | undefined }) => void;
 }) {
   const [description, setDescription] = useState(item?.description ?? "");
   const [amount, setAmount] = useState(item ? String(item.amount).replace(".", ",") : "");
   const [date, setDate] = useState(item?.date ?? "");
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? "");
+  const [goalId, setGoalId] = useState(item?.goalId ?? "");
   const [error, setError] = useState<string | null>(null);
   if (!item) return null;
   return (
@@ -404,6 +413,7 @@ function PlannedEditDialog({
           </Field>
         ) : null}
       </div>
+      {kind === "expense" ? <GoalFundingField value={goalId} onChange={setGoalId} /> : null}
       {error ? <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
         <button type="button" className={ghostBtn} onClick={onClose}>Cancelar</button>
@@ -417,7 +427,7 @@ function PlannedEditDialog({
               description: description.trim(),
               amount: v,
               date: date || undefined,
-              ...(kind === "expense" ? { categoryId: categoryId || undefined } : {}),
+              ...(kind === "expense" ? { categoryId: categoryId || undefined, goalId: goalId || undefined } : {}),
             });
           }}
         >
@@ -427,4 +437,11 @@ function PlannedEditDialog({
       {kind === "expense" ? <p className="text-xs text-muted-foreground">Se já foi realizado, o valor real edita-se em Movimentações.</p> : null}
     </Modal>
   );
+}
+function GoalFundingField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { data } = useFinance();
+  return <div className="grid gap-3 sm:grid-cols-2">
+    <Field label="Fonte de financiamento"><select className={fieldClass} value={value ? "goal" : "free"} onChange={(e) => onChange(e.target.value === "free" ? "" : data.goals[0]?.id ?? "")}><option value="free">Dinheiro livre</option><option disabled={!data.goals.length} value="goal">Reserva de uma meta</option></select></Field>
+    {value ? <Field label="Meta associada"><select className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>{data.goals.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field> : null}
+  </div>;
 }

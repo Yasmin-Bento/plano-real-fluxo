@@ -5,10 +5,11 @@ import {
   useEffect,
   useMemo,
   useState,
+  useRef,
   type ReactNode,
 } from "react";
 import { todayISO, round2 } from "./format";
-import { jarBalance, normalizeName, validateCardData, paidStatementsTouched, plannedMovement } from "./engine";
+import { jarBalance, normalizeName, validateCardData, paidStatementsTouched, plannedMovement, reservationActual, goalPaymentFunding, accountBalance, mainCurrency } from "./engine";
 import { fetchReferenceRates, rateIsStale, rateKey } from "./rates";
 import type {
   Account,
@@ -19,6 +20,7 @@ import type {
   Category,
   FinanceData,
   Goal,
+  GoalReservation,
   JarMovement,
   MonthPlan,
   Movement,
@@ -72,6 +74,7 @@ function load(): FinanceData {
     if (!Array.isArray(parsed.people) && !localStorage.getItem(`${STORAGE_KEY}.backup-pre-pessoas`)) {
       localStorage.setItem(`${STORAGE_KEY}.backup-pre-pessoas`, raw);
     }
+    if (!localStorage.getItem(`${STORAGE_KEY}.backup-pre-goal-plans`)) localStorage.setItem(`${STORAGE_KEY}.backup-pre-goal-plans`, raw);
     return migrate({ ...emptyData(), ...parsed });
   } catch {
     // Nunca perder dados ilegíveis: guardar uma cópia antes de continuar.
@@ -121,7 +124,7 @@ function migrate(d: FinanceData): FinanceData {
     // Fase 3b: assinaturas, metas e jarros — aditivos, nunca tocam em registos antigos.
     subscriptions: Array.isArray(d.subscriptions) ? d.subscriptions : [],
     subscriptionPayments: Array.isArray(d.subscriptionPayments) ? d.subscriptionPayments : [],
-    goals: Array.isArray(d.goals) ? d.goals : [],
+    goals: Array.isArray(d.goals) ? d.goals.map((g) => ({ ...g, reservations: Array.isArray(g.reservations) ? g.reservations : [] })) : [],
     jarMovements: Array.isArray(d.jarMovements) ? d.jarMovements : [],
     settings: d.settings && typeof d.settings === "object" ? d.settings : {},
   };
@@ -170,6 +173,25 @@ function checkGoal(g: GoalInput, data: FinanceData): string | null {
   return null;
 }
 
+function validActualDate(date: string) {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date && date <= todayISO();
+}
+
+function jarRemovalError(data: FinanceData, id: string): string | null {
+  const j = data.jarMovements.find((j) => j.id === id);
+  if (!j) return "Movimento do jarro não encontrado.";
+  if (j.expenseMovementId) return "Anule o pagamento ligado em Planeamento ou Movimentações.";
+  const remaining = data.jarMovements.filter((r) => r.id !== id && r.goalId === j.goalId);
+  for (const date of new Set(remaining.map((r) => r.date))) {
+    for (const account of new Set(remaining.map((r) => r.accountId))) {
+      const balance = remaining.filter((r) => r.date <= date && r.accountId === account).reduce((s, r) => s + (r.direction === "deposit" ? r.amount : -r.amount), 0);
+      if (balance < -0.005) return "Esta reserva já foi utilizada. Anule primeiro o pagamento ou levantamento ligado.";
+    }
+  }
+  return null;
+}
+
 export interface LoanInput {
   personId: string;
   description: string;
@@ -192,6 +214,7 @@ export interface MovementEdit {
 }
 
 export interface PlannedActual {
+  goalReservationUse?: number | undefined;
   amount: number;
   date: string;
   accountId: string;
@@ -299,7 +322,12 @@ interface FinanceContextValue {
   removeGoal: (id: string) => string | null;
   /** Depósito/levantamento no jarro virtual — NÃO altera saldos de contas. */
   addJarMovement: (j: Omit<JarMovement, "id" | "createdAt">) => string | null;
-  removeJarMovement: (id: string) => void;
+  removeJarMovement: (id: string) => string | null;
+  saveGoalPlan: (goalId: string, entries: { month: string; amount: number }[]) => string | null;
+  updateGoalReservation: (goalId: string, entryId: string, amount: number) => string | null;
+  realizeGoalReservation: (goalId: string, entryId: string, actual: PlannedActual) => string | null;
+  reverseGoalReservation: (goalId: string, entryId: string) => string | null;
+  saveGoalWithInitial: (g: GoalInput, id?: string, initial?: { amount: number; date: string; accountId: string }) => string | null;
   /** Guarda taxas de referência em cache (settings.rates). */
   setRatesCache: (rates: Record<string, CachedRate>) => void;
 }
@@ -311,9 +339,12 @@ const FinanceContext = (g.__financeCtx ??= createContext<FinanceContextValue | n
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<FinanceData>(() => emptyData());
   const [ready, setReady] = useState(false);
+  const dataRef = useRef(data);
 
   useEffect(() => {
-    setData(load());
+    const loaded = load();
+    dataRef.current = loaded;
+    setData(loaded);
     setReady(true);
   }, []);
 
@@ -327,7 +358,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [data, ready]);
 
   const mutate = useCallback((fn: (d: FinanceData) => FinanceData) => {
-    setData((prev) => fn(structuredClone(prev)));
+    const next = fn(structuredClone(dataRef.current));
+    dataRef.current = next;
+    setData(next);
   }, []);
 
   const getPlanDraft = (d: FinanceData, month: string): MonthPlan => {
@@ -343,6 +376,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     };
 
     const realizePlan = (month: string, itemId: string, kind: "income" | "expense", actual: PlannedActual): string | null => {
+      const data = dataRef.current;
       const list = kind === "income" ? "incomes" : "expenses";
       const item = data.plans[month]?.[list].find((i) => i.id === itemId);
       if (!item) return "Item planeado não encontrado.";
@@ -356,6 +390,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (actual.categoryId && !data.categories.some((c) => c.id === actual.categoryId && !c.archived)) return "Escolha uma categoria válida.";
       const description = actual.description?.trim() ?? item.description;
       if (!description) return "Indique a descrição.";
+      const expense = kind === "expense" ? item as PlannedExpense : undefined;
+      const goalUse = actual.goalReservationUse ?? 0;
+      if (!Number.isFinite(goalUse) || goalUse < 0 || goalUse > actual.amount) return "O valor da reserva a usar tem de estar entre zero e o valor pago.";
+      if (goalUse > 0) {
+        const goal = data.goals.find((g) => g.id === expense?.goalId);
+        if (!goal) return "Escolha uma meta válida.";
+        if (goal.currency !== mainCurrency(data)) return "A meta tem outra moeda. Não é feita conversão automática.";
+        if (goalUse > goalPaymentFunding(data, goal.id, actual.accountId, actual.amount, goalUse, actual.date).available + 0.005) return "Reserva insuficiente nesta conta e data. Reduza o valor da reserva a usar.";
+      }
       mutate((d) => {
         const current = d.plans[month]?.[list].find((i) => i.id === itemId);
         // Guard against multiple confirmations in the same render using the latest state.
@@ -366,12 +409,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           notes: actual.notes?.trim() || undefined, plannedItemId: current.id,
         });
         current.movementId = mov.id;
+        if (expense?.goalId && goalUse > 0) d.jarMovements.push({ id: uid(), goalId: expense.goalId, direction: "withdraw", amount: round2(goalUse), date: actual.date, accountId: actual.accountId, expenseMovementId: mov.id, createdAt: new Date().toISOString() });
         return d;
       });
       return null;
     };
 
     const reversePlan = (month: string, itemId: string, kind: "income" | "expense"): string | null => {
+      const data = dataRef.current;
       const list = kind === "income" ? "incomes" : "expenses";
       const item = data.plans[month]?.[list].find((i) => i.id === itemId);
       if (!item) return "Item planeado não encontrado.";
@@ -383,7 +428,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const current = d.plans[month]?.[list].find((i) => i.id === itemId);
         if (!current) return d;
         const linked = plannedMovement(d, current, kind);
-        if (linked && linked.id === mov?.id) d.movements = d.movements.filter((m) => m.id !== linked.id);
+        if (linked && linked.id === mov?.id) {
+          d.movements = d.movements.filter((m) => m.id !== linked.id);
+          d.jarMovements = d.jarMovements.filter((j) => j.expenseMovementId !== linked.id);
+        }
         current.movementId = undefined;
         return d;
       });
@@ -460,6 +508,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         mutate((d) => {
           const mov = d.movements.find((m) => m.id === id);
           d.movements = d.movements.filter((m) => m.id !== id);
+          d.jarMovements = d.jarMovements.filter((j) => j.expenseMovementId !== id);
           // Apagar um empréstimo concedido remove também o registo A Receber.
           if (mov?.type === "loan" && mov.receivableId) {
             d.receivables = d.receivables.filter((r) => r.id !== mov.receivableId);
@@ -513,8 +562,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               return `O valor não pode ser inferior ao já devolvido (${round2(repaid).toFixed(2)} €).`;
           }
         }
+        const funding = data.jarMovements.find((j) => j.expenseMovementId === id);
+        if (funding) {
+          if (next.amount < funding.amount) return "O pagamento não pode ser inferior à reserva utilizada. Anule a realização e confirme novamente.";
+          const restored = structuredClone(data);
+          restored.jarMovements = restored.jarMovements.filter((j) => j.id !== funding.id);
+          if (!next.accountId || funding.amount > jarBalance(restored, funding.goalId, next.date + "~", next.accountId) + 0.005) return "A reserva utilizada não está disponível na nova conta ou data.";
+        }
         mutate((d) => {
           d.movements = d.movements.map((m) => (m.id === id ? next : m));
+          if (funding) d.jarMovements = d.jarMovements.map((j) => j.id === funding.id ? { ...j, date: next.date, accountId: next.accountId ?? j.accountId } : j);
           // Manter o registo A Receber sincronizado com o movimento do empréstimo.
           if (next.type === "loan" && next.receivableId) {
             d.receivables = d.receivables.map((r) =>
@@ -1009,6 +1066,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       removeGoal: (id) => {
         const goal = data.goals.find((g) => g.id === id);
         if (!goal) return "Meta não encontrada.";
+        if ((goal.reservations ?? []).length || Object.values(data.plans).some((p) => p.expenses.some((e) => e.goalId === id))) return "Esta meta tem planos ligados. Mantenha o histórico.";
         if (data.jarMovements.some((j) => j.goalId === id))
           return "Esta meta já tem movimentos no jarro. Levante o saldo e mantenha o histórico.";
         if (Math.abs(jarBalance(data, id)) > 0.005) return "O jarro ainda tem dinheiro reservado.";
@@ -1034,11 +1092,113 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         });
         return null;
       },
-      removeJarMovement: (id) =>
+      saveGoalWithInitial: (g, id, initial) => {
+        const current = dataRef.current;
+        const error = checkGoal(g, current);
+        if (error) return error;
+        if (id && !current.goals.some((x) => x.id === id)) return "Meta não encontrada.";
+        if (initial && (!Number.isFinite(initial.amount) || initial.amount < 0)) return "Indique um valor reservado válido.";
+        if (initial && initial.amount > 0) {
+          if (id) return "O saldo existente edita-se pelos movimentos do jarro.";
+          const account = current.accounts.find((a) => a.id === initial.accountId && !a.archived && a.type !== "restricted");
+          if (!account || !validActualDate(initial.date)) return "Escolha a conta e uma data real válida para a reserva existente.";
+          if (g.currency !== mainCurrency(current)) return "A reserva existente exige a moeda principal; não é feita conversão automática.";
+          const free = accountBalance(account, current.movements, initial.date + "~", current.cardPayments) - current.jarMovements.filter((j) => j.accountId === account.id && j.date <= initial.date).reduce((sum, j) => sum + (j.direction === "deposit" ? j.amount : -j.amount), 0);
+          if (initial.amount > free + 0.005) return "O valor reservado excede o dinheiro livre nesta conta.";
+        }
+        mutate((d) => {
+          if (id) d.goals = d.goals.map((x) => x.id === id ? { ...x, ...g } : x);
+          else {
+            const goalId = uid();
+            d.goals.push({ ...g, id: goalId, status: "active", reservations: [], createdAt: new Date().toISOString() });
+            if (initial && initial.amount > 0) d.jarMovements.push({ id: uid(), goalId, direction: "deposit", amount: round2(initial.amount), date: initial.date, accountId: initial.accountId, createdAt: new Date().toISOString() });
+          }
+          return d;
+        });
+        return null;
+      },
+      saveGoalPlan: (goalId, entries) => {
+        const goal = dataRef.current.goals.find((g) => g.id === goalId);
+        if (!goal) return "Meta não encontrada.";
+        if (goal.currency !== mainCurrency(dataRef.current)) return "O plano de reservas exige a moeda principal; não é feita conversão automática.";
+        const seen = new Set<string>();
+        for (const e of entries) {
+          if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(e.month) || !Number.isFinite(e.amount) || e.amount < 0 || seen.has(e.month)) return "Reveja os meses e valores do plano.";
+          seen.add(e.month);
+          const old = goal.reservations?.find((r) => r.month === e.month);
+          if (old && reservationActual(dataRef.current, old) && round2(e.amount) !== old.amount) return "Uma reserva efetivada mantém o valor planeado original.";
+        }
+        mutate((d) => {
+          const g = d.goals.find((g) => g.id === goalId);
+          if (!g) return d;
+          const old = g.reservations ?? [];
+          g.reservations = [...old.filter((r) => !seen.has(r.month)), ...entries.filter((e) => e.amount > 0 || old.some((r) => r.month === e.month)).map((e) => ({ ...old.find((r) => r.month === e.month), id: old.find((r) => r.month === e.month)?.id ?? uid(), month: e.month, amount: round2(e.amount) }))];
+          return d;
+        });
+        return null;
+      },
+      updateGoalReservation: (goalId, entryId, amount) => {
+        const goal = dataRef.current.goals.find((g) => g.id === goalId);
+        const entry = goal?.reservations?.find((r) => r.id === entryId);
+        if (!entry) return "Reserva planeada não encontrada.";
+        if (reservationActual(dataRef.current, entry)) return "O valor planeado de uma reserva efetivada permanece no histórico.";
+        if (!Number.isFinite(amount) || amount < 0) return "Indique um valor válido.";
+        mutate((d) => {
+          const r = d.goals.find((g) => g.id === goalId)?.reservations?.find((r) => r.id === entryId);
+          if (r) r.amount = round2(amount);
+          return d;
+        });
+        return null;
+      },
+      realizeGoalReservation: (goalId, entryId, actual) => {
+        const current = dataRef.current;
+        const goal = current.goals.find((g) => g.id === goalId);
+        const entry = goal?.reservations?.find((r) => r.id === entryId);
+        if (!goal || !entry) return "Reserva planeada não encontrada.";
+        if (reservationActual(current, entry)) return "Esta reserva já foi efetivada.";
+        if (goal.currency !== mainCurrency(current)) return "A meta tem outra moeda; não é feita conversão automática.";
+        if (!validActualDate(actual.date) || !Number.isFinite(actual.amount) || actual.amount <= 0) return "Indique um valor positivo e uma data real válida.";
+        const account = current.accounts.find((a) => a.id === actual.accountId && !a.archived && a.type !== "restricted");
+        if (!account) return "Escolha uma conta acessível ativa.";
+        const reserved = current.jarMovements.filter((j) => j.accountId === account.id && j.date <= actual.date).reduce((sum, j) => sum + (j.direction === "deposit" ? j.amount : -j.amount), 0);
+        if (actual.amount > accountBalance(account, current.movements, actual.date + "~", current.cardPayments) - reserved + 0.005) return "O valor excede o dinheiro não reservado nesta conta.";
+        mutate((d) => {
+          const r = d.goals.find((g) => g.id === goalId)?.reservations?.find((r) => r.id === entryId);
+          if (!r || reservationActual(d, r)) return d;
+          const id = uid();
+          d.jarMovements.push({ id, goalId, direction: "deposit", amount: round2(actual.amount), date: actual.date, accountId: actual.accountId, reservationId: entryId, createdAt: new Date().toISOString() });
+          r.jarMovementId = id;
+          return d;
+        });
+        return null;
+      },
+      reverseGoalReservation: (goalId, entryId) => {
+        const current = dataRef.current;
+        const entry = current.goals.find((g) => g.id === goalId)?.reservations?.find((r) => r.id === entryId);
+        if (!entry) return "Reserva planeada não encontrada.";
+        const actual = reservationActual(current, entry);
+        if (!actual) return "Esta reserva não está efetivada.";
+        const error = jarRemovalError(current, actual.id);
+        if (error) return error;
+        mutate((d) => {
+          d.jarMovements = d.jarMovements.filter((j) => j.id !== actual.id);
+          const r = d.goals.find((g) => g.id === goalId)?.reservations?.find((r) => r.id === entryId);
+          if (r) r.jarMovementId = undefined;
+          return d;
+        });
+        return null;
+      },
+      removeJarMovement: (id) => {
+        const current = dataRef.current;
+        const error = jarRemovalError(current, id);
+        if (error) return error;
         mutate((d) => {
           d.jarMovements = d.jarMovements.filter((j) => j.id !== id);
+          for (const g of d.goals) for (const r of g.reservations ?? []) if (r.jarMovementId === id) r.jarMovementId = undefined;
           return d;
-        }),
+        });
+        return null;
+      },
 
       setRatesCache: (rates) =>
         mutate((d) => {
@@ -1072,7 +1232,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     void fetchReferenceRates(main, stale).then((result) => {
       if (!cancelled && result && Object.keys(result).length > 0) {
-        setData((prev) => ({
+        mutate((prev) => ({
           ...prev,
           settings: {
             ...(prev.settings ?? {}),

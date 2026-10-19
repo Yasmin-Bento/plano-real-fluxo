@@ -99,7 +99,7 @@ function Dashboard() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <MoneyNowCard />
-        <FreeCard onShowCalc={() => setShowCalc(true)} />
+        <FreeCard month={month} onShowCalc={() => setShowCalc(true)} />
         <UpcomingCard month={month} />
         <ForecastCard month={month} />
         <GoalsCard />
@@ -110,7 +110,7 @@ function Dashboard() {
       <SpendingCard />
 
       <Modal open={showCalc} onOpenChange={setShowCalc} title="Como é calculado o Livre para gastar">
-        <FreeCalc />
+        <FreeCalc month={month} />
       </Modal>
     </div>
   );
@@ -245,9 +245,9 @@ function MoneyNowCard() {
 
 /* ---------------------------------------------- Livre para gastar ------ */
 
-function FreeCard({ onShowCalc }: { onShowCalc: () => void }) {
+function FreeCard({ onShowCalc, month }: { onShowCalc: () => void; month: string }) {
   const { data, today } = useFinance();
-  const f = freeToSpendBreakdown(data, today);
+  const f = freeToSpendBreakdown(data, today, month);
   return (
     <section className={cn(cardBox, "border-primary/30 bg-accent/40 lg:min-h-[22rem]")}>
       <CardTitle hint={`Até ${formatDate(addDays(f.horizon, -1))}`}>Livre para gastar</CardTitle>
@@ -284,6 +284,8 @@ function FreeCard({ onShowCalc }: { onShowCalc: () => void }) {
         </div>
       </div>
 
+      <p className="mt-3 text-xs text-muted-foreground">Reservas planeadas neste mês: {formatEUR(f.plannedReservations)} · Reserva prevista no fecho: {formatEUR(f.projectedReserved)}</p>
+
       {f.shortfall ? (
         <p className="mt-3 flex items-start gap-2 rounded-xl border border-[var(--color-loss)]/30 px-3 py-2 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-loss)]" />
@@ -302,9 +304,9 @@ function FreeCard({ onShowCalc }: { onShowCalc: () => void }) {
   );
 }
 
-function FreeCalc() {
+function FreeCalc({ month }: { month: string }) {
   const { data, today } = useFinance();
-  const f = freeToSpendBreakdown(data, today);
+  const f = freeToSpendBreakdown(data, today, month);
   const row = (label: string, value: number, hint?: string, strong?: boolean) => (
     <div
       className={cn(
@@ -331,6 +333,8 @@ function FreeCalc() {
         -f.subscriptionObligations,
         "As de cartão de crédito entram na fatura, não aqui",
       )}
+      {row("− Reservas para metas deste mês", -f.plannedReservations)}
+      {row("+ Pagamentos cobertos por metas", f.coveredPayments, "Parte já incluída nas reservas; não é descontada duas vezes")}
       {row("− Almofada de segurança", -f.buffer, "Valor reservado no plano do mês")}
       {row("= Disponível agora", f.availableNow, undefined, true)}
       {row("+ Receitas esperadas no mês", f.expectedIncome, "Ainda não recebidas — não são dinheiro atual")}

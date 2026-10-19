@@ -99,6 +99,8 @@ export interface PlannedExpense {
   notes?: string | undefined;
   /** Movimento real criado quando foi marcado como realizado. */
   movementId?: string | undefined;
+  /** Financiamento explícito pelo jarro desta meta; ausência = dinheiro livre. */
+  goalId?: string | undefined;
 }
 
 export interface MonthPlan {
@@ -224,6 +226,16 @@ export interface Goal {
   status: GoalStatus;
   notes?: string | undefined;
   createdAt: string;
+  startingMonth?: string | undefined;
+  /** Plano aprovado, canónico; Planeamento lê os mesmos registos. */
+  reservations?: GoalReservation[] | undefined;
+}
+
+export interface GoalReservation {
+  id: string;
+  month: string;
+  amount: number;
+  jarMovementId?: string | undefined;
 }
 
 /**
@@ -239,6 +251,9 @@ export interface JarMovement {
   accountId: string;
   notes?: string | undefined;
   createdAt: string;
+  reservationId?: string | undefined;
+  /** Levantamento atómico que financia uma despesa real. */
+  expenseMovementId?: string | undefined;
 }
 
 export interface CreditCard {

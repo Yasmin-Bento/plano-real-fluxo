@@ -2,24 +2,25 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { accountsWithBalances, plannedDifference, plannedMovement } from "@/finance/engine";
+import { accountsWithBalances, plannedDifference, plannedMovement, goalExpenseCoverage, goalPaymentFunding, jarBalance, mainCurrency } from "@/finance/engine";
 import { formatDate, formatEUR, parseAmount, todayISO } from "@/finance/format";
 import { useFinance } from "@/finance/store";
-import type { PlannedIncome } from "@/finance/types";
+import type { PlannedIncome, PlannedExpense } from "@/finance/types";
 import { Modal } from "./dialogs";
 import { EmptyState, Field, Money, fieldClass } from "./ui";
 
 type Kind = "income" | "expense";
 
 export function PlannedItems({ month, kind, items, onEdit, onRemove }: {
-  month: string; kind: Kind; items: PlannedIncome[];
+  month: string; kind: Kind; items: (PlannedIncome | PlannedExpense)[];
   onEdit: (id: string) => void; onRemove: (id: string) => void;
 }) {
   const { data, unmarkPlannedIncome, unmarkPlannedExpense } = useFinance();
-  const [realizing, setRealizing] = useState<PlannedIncome | null>(null);
-  const [reversing, setReversing] = useState<PlannedIncome | null>(null);
+  const [realizing, setRealizing] = useState<PlannedIncome | PlannedExpense | null>(null);
+  const [reversing, setReversing] = useState<PlannedIncome | PlannedExpense | null>(null);
   const pending = items.filter((i) => !plannedMovement(data, i, kind));
   const completed = items.filter((i) => plannedMovement(data, i, kind));
+  const coverage = kind === "expense" ? goalExpenseCoverage(data, todayISO()) : [];
   return <div className="mt-4 space-y-3">
     {pending.length === 0 ? <EmptyState>Sem {kind === "income" ? "receitas" : "compromissos"} pendentes para este mês.</EmptyState> : (
       <ul className="divide-y divide-border/60">
@@ -27,6 +28,11 @@ export function PlannedItems({ month, kind, items, onEdit, onRemove }: {
           <div className="min-w-0 flex-1">
             <p className="break-words text-sm font-medium">{i.description}</p>
             <p className="text-xs text-muted-foreground">Pendente · {formatDate(i.date)} · {formatEUR(i.amount)}</p>
+            {coverage.filter((c) => c.expenseId === i.id).map((c) => <div key={c.expenseId} className="mt-1 space-y-1 text-xs text-muted-foreground">
+              <p>Reserva de uma meta: {data.goals.find((g) => g.id === c.goalId)?.name}</p>
+              <p>Disponível reservado: {formatEUR(c.actualAvailable)} · Cobertura real: {formatEUR(c.covered)} · Por financiar: {formatEUR(c.uncovered)}</p>
+              <p>Reservas ainda previstas: {formatEUR(c.plannedFuture)} · Cobertura prevista: {formatEUR(c.expectedCovered)} · Falta prevista: {formatEUR(c.expectedUncovered)}</p>
+            </div>)}
           </div>
           <div className="flex flex-wrap items-center gap-1">
             <Button variant="link" size="sm" onClick={() => setRealizing(i)}>{kind === "income" ? "Marcar como realizado" : "Marcar como pago"}</Button>
@@ -73,12 +79,17 @@ export function PlannedItems({ month, kind, items, onEdit, onRemove }: {
   </div>;
 }
 
-function RealizationDialog({ month, kind, item, onClose }: { month: string; kind: Kind; item: PlannedIncome; onClose: () => void }) {
+function RealizationDialog({ month, kind, item, onClose }: { month: string; kind: Kind; item: PlannedIncome | PlannedExpense; onClose: () => void }) {
   const { data, markPlannedIncomeDone, markPlannedExpenseDone } = useFinance();
+  const goalId = kind === "expense" && "goalId" in item ? item.goalId : undefined;
+  const goal = data.goals.find((g) => g.id === goalId);
+  const preferredAccount = item.accountId ?? goal?.accountId ?? "";
+  const availableReservation = goalId && goal?.currency === mainCurrency(data) ? goalPaymentFunding(data, goalId, preferredAccount, item.amount, 0, todayISO()).available : 0;
+  const [goalUse, setGoalUse] = useState(String(Math.min(item.amount, availableReservation)));
   const [description, setDescription] = useState(item.description);
   const [amount, setAmount] = useState(String(item.amount));
   const [date, setDate] = useState(todayISO());
-  const [accountId, setAccountId] = useState(item.accountId ?? "");
+  const [accountId, setAccountId] = useState(preferredAccount);
   const [categoryId, setCategoryId] = useState(item.categoryId ?? "");
   const [notes, setNotes] = useState(item.notes ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +98,7 @@ function RealizationDialog({ month, kind, item, onClose }: { month: string; kind
     <p className="text-sm text-muted-foreground">Planeado: {formatEUR(item.amount)} · {formatDate(item.date)}</p>
     <form className="space-y-4" onSubmit={(e) => {
       e.preventDefault();
-      const args = { description, amount: parseAmount(amount), date, accountId, categoryId: categoryId || undefined, notes };
+      const args = { description, amount: parseAmount(amount), date, accountId, categoryId: categoryId || undefined, notes, goalReservationUse: goalId ? parseAmount(goalUse) : undefined };
       const err = kind === "income" ? markPlannedIncomeDone(month, item.id, args) : markPlannedExpenseDone(month, item.id, args);
       if (err) { setError(err); return; }
       toast.success(kind === "income" ? "Receita registada nas Movimentações." : "Despesa registada nas Movimentações.");
@@ -101,6 +112,13 @@ function RealizationDialog({ month, kind, item, onClose }: { month: string; kind
         <Field label="Categoria"><select className={fieldClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Sem categoria</option>{data.categories.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         <Field label="Notas (opcional)" className="sm:col-span-2"><textarea className={fieldClass} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </div>
+      {goal ? <div className="space-y-3 border-t border-border pt-3">
+        <p className="text-sm">Meta associada: <strong>{goal.name}</strong></p>
+        <Field label="Valor da reserva a usar (€)"><input inputMode="decimal" className={fieldClass} value={goalUse} onChange={(e) => setGoalUse(e.target.value)} /></Field>
+        <p className="text-xs text-muted-foreground">Reserva disponível nesta conta e data: {formatEUR(goalPaymentFunding(data, goal.id, accountId, parseAmount(amount), parseAmount(goalUse), date).available)}</p>
+        <p className="text-sm">Parte paga com dinheiro livre: {formatEUR(goalPaymentFunding(data, goal.id, accountId, parseAmount(amount), parseAmount(goalUse), date).uncovered)}</p>
+        <p className="text-xs text-muted-foreground">Diferença face ao planeado: {formatEUR(plannedDifference(item.amount, parseAmount(amount)))}</p>
+      </div> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancelar</Button><Button type="submit">{kind === "income" ? "Confirmar recebimento" : "Confirmar pagamento"}</Button></div>
     </form>
