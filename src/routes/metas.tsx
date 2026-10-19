@@ -1,3 +1,5 @@
+import { GoalPlanEditor } from "@/components/finance/goal-reservations";
+import { Button } from "@/components/ui/button";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -50,6 +52,8 @@ type GoalForm = {
   priority: string;
   accountId: string;
   notes: string;
+  startingMonth: string;
+  initialReserved: string;
 };
 
 function Metas() {
@@ -189,6 +193,8 @@ function Metas() {
                 </div>
               ) : null}
 
+              <GoalPlanEditor key={`${g.id}:${g.targetAmount}:${g.deadline}`} goal={g} />
+
               {jarMovs.length > 0 ? (
                 <ul className="mt-3 divide-y divide-border/60 text-sm">
                   {jarMovs.map((j) => (
@@ -291,7 +297,7 @@ function Metas() {
         title="Anular movimento do jarro?"
         description="O valor volta a contar como livre (ou reservado) conforme a direção do movimento."
         onConfirm={() => {
-          if (removingJar) removeJarMovement(removingJar);
+          if (removingJar) { const error = removeJarMovement(removingJar); if (error) { toast.error(error); return; } }
           setRemovingJar(null);
           toast.success("Movimento anulado.");
         }}
@@ -318,11 +324,13 @@ function Stat({ label, value, highlight }: { label: string; value: number; highl
 /* ----------------------------------------------------------- formulário --- */
 
 function GoalFormEditor({ initial, onDone }: { initial: Goal | null; onDone: () => void }) {
-  const { data, addGoal, updateGoal } = useFinance();
+  const { data, saveGoalWithInitial } = useFinance();
   const main = mainCurrency(data);
   const [f, setF] = useState<GoalForm>(() =>
     initial
       ? {
+          startingMonth: initial.startingMonth ?? currentMonthKey(),
+          initialReserved: "",
           name: initial.name,
           targetAmount: String(initial.targetAmount).replace(".", ","),
           currency: initial.currency,
@@ -331,13 +339,14 @@ function GoalFormEditor({ initial, onDone }: { initial: Goal | null; onDone: () 
           accountId: initial.accountId ?? "",
           notes: initial.notes ?? "",
         }
-      : { name: "", targetAmount: "", currency: main, deadline: "", priority: "2", accountId: "", notes: "" },
+      : { startingMonth: currentMonthKey(), initialReserved: "", name: "", targetAmount: "", currency: main, deadline: "", priority: "2", accountId: "", notes: "" },
   );
   const set = <K extends keyof GoalForm>(k: K, v: GoalForm[K]) => setF((p) => ({ ...p, [k]: v }));
   const accounts = data.accounts.filter((a) => !a.archived);
 
   const submit = () => {
     const payload = {
+      startingMonth: f.startingMonth || undefined,
       name: f.name.trim(),
       targetAmount: parseAmount(f.targetAmount),
       currency: f.currency,
@@ -346,7 +355,7 @@ function GoalFormEditor({ initial, onDone }: { initial: Goal | null; onDone: () 
       accountId: f.accountId || undefined,
       notes: f.notes.trim() || undefined,
     };
-    const err = initial ? updateGoal(initial.id, payload) : addGoal(payload);
+    const err = saveGoalWithInitial(payload, initial?.id, !initial && parseAmount(f.initialReserved) > 0 ? { amount: parseAmount(f.initialReserved), date: todayISO(), accountId: f.accountId } : undefined);
     if (err) {
       toast.error(err);
       return;
@@ -375,6 +384,8 @@ function GoalFormEditor({ initial, onDone }: { initial: Goal | null; onDone: () 
       <Field label="Prazo (opcional)">
         <input type="date" className={fieldClass} value={f.deadline} onChange={(e) => set("deadline", e.target.value)} />
       </Field>
+      <Field label="Mês inicial das reservas"><input type="month" className={fieldClass} value={f.startingMonth} onChange={(e) => set("startingMonth", e.target.value)} /></Field>
+      {!initial ? <Field label="Valor já reservado (€)"><input inputMode="decimal" className={fieldClass} value={f.initialReserved} onChange={(e) => set("initialReserved", e.target.value)} /></Field> : null}
       <Field label="Prioridade">
         <select className={fieldClass} value={f.priority} onChange={(e) => set("priority", e.target.value)}>
           <option value="1">Alta</option>
