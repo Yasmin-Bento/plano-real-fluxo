@@ -33,7 +33,7 @@ export function GoalReservationList({ month, goalId }: { month?: string; goalId?
       <Field label="Valor planeado (€)"><input inputMode="decimal" className={fieldClass} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
       <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setEditing(null)}>Cancelar</Button><Button onClick={() => {
         const error = updateGoalReservation(editing.goal.id, editing.entry.id, parseAmount(amount));
-        if (error) return toast.error(error);
+        if (error) { toast.error(error); return; }
         setEditing(null); toast.success("Reserva atualizada em Metas e Planeamento.");
       }}>Guardar reserva</Button></div>
     </Modal> : null}
@@ -41,7 +41,7 @@ export function GoalReservationList({ month, goalId }: { month?: string; goalId?
     {reversing ? <Modal open onOpenChange={(o) => !o && setReversing(null)} title="Anular reserva?" description="A reserva ligada volta a ficar pendente. Uma reserva já utilizada não pode ser anulada antes do pagamento correspondente.">
       <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setReversing(null)}>Cancelar</Button><Button variant="destructive" onClick={() => {
         const error = reverseGoalReservation(reversing.goal.id, reversing.entry.id);
-        if (error) return toast.error(error);
+        if (error) { toast.error(error); return; }
         setReversing(null); toast.success("Reserva anulada.");
       }}>Confirmar anulação</Button></div>
     </Modal> : null}
@@ -79,7 +79,7 @@ export function GoalPlanEditor({ goal }: { goal: Goal }) {
   const progress = goalPlanProgress(data, goal, today);
   const suggest = () => {
     const suggestion = suggestedGoalReservations(goal.targetAmount, jarBalance(data, goal.id), start, deadline);
-    if (!suggestion.length) return toast.error("Escolha um mês inicial anterior ao mês do prazo.");
+    if (!suggestion.length) { toast.error("Escolha um mês inicial anterior ao mês do prazo."); return; }
     // Preserve completed history, propose changes only in the unsaved editor.
     setEntries(suggestion.map((r) => { const done = goal.reservations?.find((e) => e.month === r.month && reservationActual(data, e)); return { month: r.month, amount: String(done?.amount ?? r.amount) }; }));
   };
@@ -103,7 +103,7 @@ export function GoalPlanEditor({ goal }: { goal: Goal }) {
       })}</div>
       <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button disabled={!entries.length} onClick={() => {
         const error = saveGoalPlan(goal.id, entries.map((r) => ({ month: r.month, amount: parseAmount(r.amount) })));
-        if (error) return toast.error(error);
+        if (error) { toast.error(error); return; }
         setOpen(false); toast.success("Plano aprovado. Reservas disponíveis no Planeamento.");
       }}>Aprovar plano de reservas</Button></div>
     </Modal> : null}
