@@ -707,6 +707,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       updatePlannedExpense: (month, id, patch) =>
         mutate((d) => {
           const plan = getPlanDraft(d, month);
+          const item = plan.expenses.find((e) => e.id === id);
+          const mov = item && plannedMovement(d, item, "expense");
+          if (mov && d.jarMovements.some((j) => j.expenseMovementId === mov.id) && "goalId" in patch && patch.goalId !== item?.goalId) return d;
           plan.expenses = plan.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e));
           return d;
         }),
