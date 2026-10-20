@@ -224,13 +224,13 @@ describe("recomendação de poupança", () => {
 });
 
 describe("backup e integridade com as novas entidades", () => {
-  it("backup v3 inclui assinaturas, metas e jarros e valida referências", () => {
+  it("backup v4 inclui assinaturas, metas e jarros e valida referências", () => {
     const d = base();
     d.subscriptions.push(sub());
     d.goals.push({ id: "g1", name: "Meta", targetAmount: 100, currency: "EUR", priority: 2, status: "active", createdAt: "" });
     d.jarMovements.push({ id: "j1", goalId: "g1", direction: "deposit", date: "2026-03-01", amount: 50, accountId: "b1", createdAt: "" });
     const backup = buildBackup(d);
-    expect(backup.backupVersion).toBe(3);
+    expect(backup.backupVersion).toBe(4);
     expect(backup.counts.subscriptions).toBe(1);
     const v = validateBackup(JSON.stringify(backup));
     expect(v.ok).toBe(true);

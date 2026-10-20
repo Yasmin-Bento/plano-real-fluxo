@@ -16,7 +16,7 @@ import { emptyData } from "./types";
 
 export const BACKUP_FORMAT = "financas-backup";
 /** v3 (fase 3b): inclui assinaturas, pagamentos de assinaturas, metas e jarros. v1/v2 continuam aceites. */
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -37,6 +37,7 @@ export interface BackupFile {
     subscriptionPayments?: number;
     goals?: number;
     jarMovements?: number;
+    goalReservations?: number;
   };
   data: FinanceData;
 }
@@ -62,6 +63,7 @@ export function buildBackup(data: FinanceData): BackupFile {
       subscriptionPayments: (data.subscriptionPayments ?? []).length,
       goals: (data.goals ?? []).length,
       jarMovements: (data.jarMovements ?? []).length,
+      goalReservations: data.goals.reduce((sum, g) => sum + (g.reservations?.length ?? 0), 0),
     },
     data,
   };
@@ -244,6 +246,7 @@ export function validateBackup(raw: string): BackupValidation {
     if (!(j.amount > 0)) errors.push("Um movimento de jarro tem um valor inválido.");
   }
 
+  errors.push(...goalLinkErrors(data));
   if (errors.length) return { ok: false, errors, warnings };
 
   return {
@@ -266,9 +269,49 @@ export function validateBackup(raw: string): BackupValidation {
       subscriptionPayments: (data.subscriptionPayments ?? []).length,
       goals: (data.goals ?? []).length,
       jarMovements: (data.jarMovements ?? []).length,
+      goalReservations: data.goals.reduce((sum, g) => sum + (g.reservations?.length ?? 0), 0),
     },
     data,
   };
+}
+
+/** Validate additive links before restore and in read-only integrity checks. */
+function goalLinkErrors(data: FinanceData): string[] {
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  for (const goal of data.goals ?? []) {
+    if (goal.reservations !== undefined && !Array.isArray(goal.reservations)) { errors.push("Plano de reservas inválido."); continue; }
+    const months = new Set<string>();
+    for (const entry of goal.reservations ?? []) {
+      if (!entry || !entry.id || seen.has(entry.id) || months.has(entry.month)) { errors.push("Reserva planeada duplicada ou inválida."); continue; }
+      seen.add(entry.id); months.add(entry.month);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(entry.month) || !Number.isFinite(entry.amount) || entry.amount < 0) errors.push("Mês ou valor de reserva planeada inválido.");
+      if (entry.jarMovementId) {
+        const j = data.jarMovements.find((j) => j.id === entry.jarMovementId);
+        if (!j || j.goalId !== goal.id || j.reservationId !== entry.id || j.direction !== "deposit") errors.push("Reserva planeada com ligação inválida ao jarro.");
+      }
+    }
+  }
+  const expenseLinks = new Set<string>();
+  for (const j of data.jarMovements ?? []) {
+    if (j.reservationId) {
+      const goal = data.goals.find((g) => g.id === j.goalId);
+      if (!Array.isArray(goal?.reservations) || !goal.reservations.some((r) => r.id === j.reservationId && r.jarMovementId === j.id)) errors.push("Movimento do jarro com reserva planeada inexistente.");
+    }
+    if (j.expenseMovementId) {
+      const m = data.movements.find((m) => m.id === j.expenseMovementId);
+      const item = Object.values(data.plans).flatMap((p) => p.expenses).find((e) => e.movementId === m?.id && e.id === m?.plannedItemId);
+      if (!m || m.type !== "expense" || !item || item.goalId !== j.goalId || j.direction !== "withdraw" || j.accountId !== m.accountId || j.date !== m.date || j.amount > m.amount || expenseLinks.has(j.expenseMovementId)) errors.push("Pagamento financiado por meta com ligação inválida ou duplicada.");
+      expenseLinks.add(j.expenseMovementId);
+    }
+  }
+  for (const p of Object.values(data.plans)) for (const e of p.expenses) {
+    if (e.goalId && !data.goals.some((g) => g.id === e.goalId)) errors.push("Despesa planeada ligada a uma meta inexistente.");
+  }
+  for (const g of data.goals ?? []) for (const date of new Set(data.jarMovements.filter((j) => j.goalId === g.id).map((j) => j.date))) {
+    if (jarBalance(data, g.id, date + "~") < -0.005) errors.push("Reserva de meta negativa numa data histórica.");
+  }
+  return errors;
 }
 
 /* ---------------------------------------------------------- integridade --- */
@@ -288,7 +331,7 @@ export interface IntegrityReport {
  * Verificação de integridade — SÓ LEITURA. Nunca modifica registos.
  */
 export function checkIntegrity(data: FinanceData, today: string): IntegrityReport {
-  const issues: IntegrityIssue[] = [];
+  const issues: IntegrityIssue[] = goalLinkErrors(data).map((message) => ({ severity: "erro", message }));
   const err = (message: string) => issues.push({ severity: "erro", message });
   const warn = (message: string) => issues.push({ severity: "aviso", message });
 
@@ -527,6 +570,7 @@ export function checkIntegrity(data: FinanceData, today: string): IntegrityRepor
       subscriptionPayments: (data.subscriptionPayments ?? []).length,
       goals: (data.goals ?? []).length,
       jarMovements: (data.jarMovements ?? []).length,
+      goalReservations: data.goals.reduce((sum, g) => sum + (g.reservations?.length ?? 0), 0),
     },
   };
 }
@@ -551,6 +595,7 @@ export function storageInfo(data: FinanceData): { bytes: number; records: number
     (data.subscriptions ?? []).length +
     (data.subscriptionPayments ?? []).length +
     (data.goals ?? []).length +
+    data.goals.reduce((sum, g) => sum + (Array.isArray(g.reservations) ? g.reservations.length : 0), 0) +
     (data.jarMovements ?? []).length +
     Object.values(data.plans).reduce((s, p) => s + p.incomes.length + p.expenses.length, 0);
   return { bytes, records };
