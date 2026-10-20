@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { todayISO, round2 } from "./format";
-import { jarBalance, normalizeName, validateCardData, paidStatementsTouched, plannedMovement, reservationActual, goalPaymentFunding, accountBalance, mainCurrency } from "./engine";
+import { jarBalance, normalizeName, validateCardData, paidStatementsTouched, plannedMovement, reservationActual, goalPaymentFunding, accountBalance, mainCurrency, accountUnreservedAt, validJarTimeline } from "./engine";
 import { fetchReferenceRates, rateIsStale, rateKey } from "./rates";
 import type {
   Account,
@@ -182,12 +182,9 @@ function jarRemovalError(data: FinanceData, id: string): string | null {
   const j = data.jarMovements.find((j) => j.id === id);
   if (!j) return "Movimento do jarro não encontrado.";
   if (j.expenseMovementId) return "Anule o pagamento ligado em Planeamento ou Movimentações.";
-  const remaining = data.jarMovements.filter((r) => r.id !== id && r.goalId === j.goalId);
-  for (const date of new Set(remaining.map((r) => r.date))) {
-    for (const account of new Set(remaining.map((r) => r.accountId))) {
-      const balance = remaining.filter((r) => r.date <= date && r.accountId === account).reduce((s, r) => s + (r.direction === "deposit" ? r.amount : -r.amount), 0);
-      if (balance < -0.005) return "Esta reserva já foi utilizada. Anule primeiro o pagamento ou levantamento ligado.";
-    }
+  const remaining = { ...data, jarMovements: data.jarMovements.filter((r) => r.id !== id) };
+  for (const account of new Set(remaining.jarMovements.filter((r) => r.goalId === j.goalId).map((r) => r.accountId))) {
+    if (!validJarTimeline(remaining, j.goalId, account)) return "Esta reserva já foi utilizada. Anule primeiro o pagamento ou levantamento ligado.";
   }
   return null;
 }
@@ -398,6 +395,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (!goal) return "Escolha uma meta válida.";
         if (goal.currency !== mainCurrency(data)) return "A meta tem outra moeda. Não é feita conversão automática.";
         if (goalUse > goalPaymentFunding(data, goal.id, actual.accountId, actual.amount, goalUse, actual.date).available + 0.005) return "Reserva insuficiente nesta conta e data. Reduza o valor da reserva a usar.";
+        const candidate = { ...data, jarMovements: [...data.jarMovements, { id: "validation", goalId: goal.id, direction: "withdraw" as const, amount: round2(goalUse), date: actual.date, accountId: actual.accountId, createdAt: "" }] };
+        if (!validJarTimeline(candidate, goal.id, actual.accountId)) return "Esta reserva já foi utilizada por outro pagamento. Reveja o valor a usar.";
       }
       mutate((d) => {
         const current = d.plans[month]?.[list].find((i) => i.id === itemId);
@@ -501,6 +500,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       },
       updateMovement: (id, patch) =>
         mutate((d) => {
+          if (d.jarMovements.some((j) => j.expenseMovementId === id)) return d;
           d.movements = d.movements.map((m) => (m.id === id ? { ...m, ...patch } : m));
           return d;
         }),
@@ -1100,13 +1100,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const error = checkGoal(g, current);
         if (error) return error;
         if (id && !current.goals.some((x) => x.id === id)) return "Meta não encontrada.";
+        if (id && current.goals.find((x) => x.id === id)?.currency !== g.currency && (current.jarMovements.some((j) => j.goalId === id) || (current.goals.find((x) => x.id === id)?.reservations?.length ?? 0) > 0)) return "Uma meta com reservas mantém a moeda original.";
         if (initial && (!Number.isFinite(initial.amount) || initial.amount < 0)) return "Indique um valor reservado válido.";
         if (initial && initial.amount > 0) {
           if (id) return "O saldo existente edita-se pelos movimentos do jarro.";
           const account = current.accounts.find((a) => a.id === initial.accountId && !a.archived && a.type !== "restricted");
           if (!account || !validActualDate(initial.date)) return "Escolha a conta e uma data real válida para a reserva existente.";
           if (g.currency !== mainCurrency(current)) return "A reserva existente exige a moeda principal; não é feita conversão automática.";
-          const free = accountBalance(account, current.movements, initial.date + "~", current.cardPayments) - current.jarMovements.filter((j) => j.accountId === account.id && j.date <= initial.date).reduce((sum, j) => sum + (j.direction === "deposit" ? j.amount : -j.amount), 0);
+          const free = accountUnreservedAt(current, account.id, initial.date);
           if (initial.amount > free + 0.005) return "O valor reservado excede o dinheiro livre nesta conta.";
         }
         mutate((d) => {
@@ -1163,8 +1164,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (!validActualDate(actual.date) || !Number.isFinite(actual.amount) || actual.amount <= 0) return "Indique um valor positivo e uma data real válida.";
         const account = current.accounts.find((a) => a.id === actual.accountId && !a.archived && a.type !== "restricted");
         if (!account) return "Escolha uma conta acessível ativa.";
-        const reserved = current.jarMovements.filter((j) => j.accountId === account.id && j.date <= actual.date).reduce((sum, j) => sum + (j.direction === "deposit" ? j.amount : -j.amount), 0);
-        if (actual.amount > accountBalance(account, current.movements, actual.date + "~", current.cardPayments) - reserved + 0.005) return "O valor excede o dinheiro não reservado nesta conta.";
+        if (round2(actual.amount) <= 0) return "Indique um valor de pelo menos 0,01 €.";
+        if (actual.amount > accountUnreservedAt(current, account.id, actual.date) + 0.005) return "O valor excede o dinheiro não reservado nesta conta.";
         mutate((d) => {
           const r = d.goals.find((g) => g.id === goalId)?.reservations?.find((r) => r.id === entryId);
           if (!r || reservationActual(d, r)) return d;

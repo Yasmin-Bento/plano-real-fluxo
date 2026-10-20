@@ -84,8 +84,8 @@ function RealizationDialog({ month, kind, item, onClose }: { month: string; kind
   const goalId = kind === "expense" && "goalId" in item ? item.goalId : undefined;
   const goal = data.goals.find((g) => g.id === goalId);
   const preferredAccount = item.accountId ?? goal?.accountId ?? "";
-  const availableReservation = goalId && goal?.currency === mainCurrency(data) ? goalPaymentFunding(data, goalId, preferredAccount, item.amount, 0, todayISO()).available : 0;
-  const [goalUse, setGoalUse] = useState(String(Math.min(item.amount, availableReservation)));
+  const suggestedUse = goalId && goal?.currency === mainCurrency(data) ? goalPaymentFunding(data, goalId, preferredAccount, item.amount, 0, todayISO()).suggestedUse : 0;
+  const [goalUse, setGoalUse] = useState(String(suggestedUse));
   const [description, setDescription] = useState(item.description);
   const [amount, setAmount] = useState(String(item.amount));
   const [date, setDate] = useState(todayISO());

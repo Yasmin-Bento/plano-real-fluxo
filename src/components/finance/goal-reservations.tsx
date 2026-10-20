@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { goalPlanProgress, goalReservationRows, jarBalance, reservationActual, suggestedGoalReservations } from "@/finance/engine";
+import { goalPlanProgress, goalReservationRows, jarBalance, reservationActual, suggestedGoalRevision } from "@/finance/engine";
 import { currentMonthKey, formatDate, formatEUR, formatMonth, parseAmount, todayISO } from "@/finance/format";
 import { useFinance } from "@/finance/store";
 import type { Goal, GoalReservation } from "@/finance/types";
@@ -78,7 +78,7 @@ export function GoalPlanEditor({ goal }: { goal: Goal }) {
   const [entries, setEntries] = useState<{ month: string; amount: string }[]>([]);
   const progress = goalPlanProgress(data, goal, today);
   const suggest = () => {
-    const suggestion = suggestedGoalReservations(goal.targetAmount, jarBalance(data, goal.id), start, deadline);
+    const suggestion = suggestedGoalRevision(data, goal, start, deadline);
     if (!suggestion.length) { toast.error("Escolha um mês inicial anterior ao mês do prazo."); return; }
     // Preserve completed history, propose changes only in the unsaved editor.
     setEntries(suggestion.map((r) => { const done = goal.reservations?.find((e) => e.month === r.month && reservationActual(data, e)); return { month: r.month, amount: String(done?.amount ?? r.amount) }; }));

@@ -982,6 +982,30 @@ export function suggestedGoalReservations(target: number, saved: number, start: 
   return months.map((month, i) => ({ month, amount: (each + (i < cents % months.length ? 1 : 0)) / 100 }));
 }
 
+export function suggestedGoalRevision(data: FinanceData, goal: Goal, start: string, deadline: string) {
+  const dates = suggestedGoalReservations(goal.targetAmount, jarBalance(data, goal.id), start, deadline);
+  const pending = dates.filter((r) => !goal.reservations?.some((e) => e.month === r.month && reservationActual(data, e)));
+  const cents = Math.round(Math.max(0, goal.targetAmount - jarBalance(data, goal.id)) * 100);
+  const count = pending.length;
+  return dates.map((r) => {
+    const completed = goal.reservations?.find((e) => e.month === r.month && reservationActual(data, e));
+    if (completed) return { month: r.month, amount: completed.amount };
+    const index = pending.findIndex((e) => e.month === r.month);
+    return { month: r.month, amount: count ? (Math.floor(cents / count) + (index < cents % count ? 1 : 0)) / 100 : 0 };
+  });
+}
+
+export function accountUnreservedAt(data: FinanceData, accountId: string, date: string): number {
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return 0;
+  const reserved = data.jarMovements.filter((j) => j.accountId === accountId && j.date <= date).reduce((sum, j) => sum + (j.direction === "deposit" ? j.amount : -j.amount), 0);
+  return round2(accountBalance(account, data.movements, date + "~", data.cardPayments) - reserved);
+}
+
+export function validJarTimeline(data: FinanceData, goalId: string, accountId: string): boolean {
+  return data.jarMovements.filter((j) => j.goalId === goalId && j.accountId === accountId).every((j) => jarBalance(data, goalId, j.date + "~", accountId) >= -0.005);
+}
+
 export function reservationActual(data: FinanceData, entry: GoalReservation) {
   return (data.jarMovements ?? []).find((j) => j.id === entry.jarMovementId && j.reservationId === entry.id && j.direction === "deposit");
 }
@@ -1022,7 +1046,7 @@ export function goalExpenseCoverage(data: FinanceData, today: string) {
 
 export function goalPaymentFunding(data: FinanceData, goalId: string, accountId: string, amount: number, use: number, date: string) {
   const available = Math.max(0, jarBalance(data, goalId, date + "~", accountId));
-  return { available, use: round2(use), uncovered: round2(Math.max(0, amount - use)), difference: round2(amount - use) };
+  return { available, suggestedUse: round2(Math.min(amount, available)), use: round2(use), uncovered: round2(Math.max(0, amount - use)), difference: round2(amount - use) };
 }
 
 /** Project existing allocations, approved reservations and their consumption, never cash outflows. */

@@ -2,7 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceProvider, useFinance } from "@/finance/store";
 import { emptyData, emptyPlan, type FinanceData } from "@/finance/types";
-import { freeToSpendBreakdown, goalExpenseCoverage, goalPlanProgress, goalReservationRows, jarBalance, moneyNow, monthCashView, planSummary, suggestedGoalReservations, unrestrictedMoney } from "@/finance/engine";
+import { freeToSpendBreakdown, goalExpenseCoverage, goalPlanProgress, goalReservationRows, jarBalance, moneyNow, monthCashView, planSummary, suggestedGoalReservations, suggestedGoalRevision, unrestrictedMoney } from "@/finance/engine";
 import { buildBackup, checkIntegrity, validateBackup } from "@/finance/backup";
 const TODAY = "2026-10-19";
 const T = "2026-10-01T00:00:00Z";
@@ -65,7 +65,8 @@ it("7 reserva efetivada reduz dinheiro não reservado", async () => {
 it("8 realização parcial conserva 300 planeados, 150 reais e diferença 150", async () => {
   const r = await setup(); act(() => r.current.realizeGoalReservation("g", "r", { amount: 150, date: TODAY, accountId: "b" }));
   expect(goalReservationRows(r.current.data, "2026-10")[0]).toMatchObject({ entry: { amount: 300 }, actual: { amount: 150 }, difference: 150 });
-  expect(goalPlanProgress(r.current.data, r.current.data.goals[0] ?? base().goals[0] as never, TODAY).shortfall).toBe(150);
+  const goal = r.current.data.goals[0]; if (!goal) throw Error("Missing goal");
+  expect(goalPlanProgress(r.current.data, goal, TODAY).shortfall).toBe(150);
 });
 it("9 realização parcial não altera novembro/dezembro/janeiro", async () => {
   const r = await setup(); const future = JSON.stringify(r.current.data.goals[0]?.reservations?.slice(1));
@@ -140,4 +141,17 @@ it("restore rejects orphan/duplicate funding links and malformed schedules", () 
   expect(validateBackup(JSON.stringify(buildBackup(d))).ok).toBe(false);
   const backup = buildBackup(base()); const raw = JSON.parse(JSON.stringify(backup)); raw.data.goals[0].reservations = "invalid";
   expect(validateBackup(JSON.stringify(raw)).ok).toBe(false);
+});
+
+it("partial shortfall redistribution is a suggestion of 250 each, preserving 300 history", async () => {
+  const r = await setup(); act(() => r.current.realizeGoalReservation("g", "r", { amount: 150, date: TODAY, accountId: "b" }));
+  const goal = r.current.data.goals[0]; if (!goal) throw Error();
+  expect(suggestedGoalRevision(r.current.data, goal, "2026-10", "2027-02-01").map((e) => e.amount)).toEqual([300,250,250,250]);
+  expect(goal.reservations?.map((e) => e.amount)).toEqual([300,200,200,200]);
+});
+it("historical funded payment cannot consume a later payment's existing reserve", async () => {
+  const d = funded(); d.jarMovements.push({ id: "withdraw", goalId: "g", direction: "withdraw", amount: 900, date: TODAY, accountId: "b", createdAt: T });
+  const r = await setup(d); const before = JSON.stringify(r.current.data);
+  act(() => expect(r.current.markPlannedExpenseDone("2026-10", "e", { ...actual, date: "2026-10-10" })).toMatch(/utilizada/));
+  expect(JSON.stringify(r.current.data)).toBe(before);
 });
