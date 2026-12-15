@@ -31,3 +31,7 @@
 - [x] Saldo trazido do mês anterior derivado automaticamente; correções históricas propagam
 - [x] Integridade: continuidade mensal, saldo consolidado, faturas duplicadas, dupla reserva em jarros
 - [ ] Página de detalhe por meta/assinatura (hoje os links abrem Metas/Assinaturas)
+
+# Idiomas
+- [ ] Acrescentar escolha Português/English e tradução da interface sem alterar registos
+- [ ] Verificar escolha persistente, páginas e preservação dos dados
