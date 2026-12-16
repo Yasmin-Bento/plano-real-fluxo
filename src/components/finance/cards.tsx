@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLanguage } from "@/i18n/provider";
 import { toast } from "sonner";
 import { cardView, installmentSchedule, statementDates } from "@/finance/engine";
 import { currencyOptions, DEFAULT_CURRENCY } from "@/finance/currencies";
@@ -20,8 +21,9 @@ export function CurrencySelect({
   value: string;
   onChange: (code: string) => void;
 }) {
+  const { language } = useLanguage();
   const [q, setQ] = useState("");
-  const all = useMemo(() => currencyOptions(), []);
+  const all = useMemo(() => currencyOptions(), [language]);
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = t

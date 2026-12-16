@@ -14,6 +14,7 @@ import {
 } from "@/components/finance/ui";
 import { SecurityPanel } from "@/components/finance/security";
 import { CurrencySelect } from "@/components/finance/cards";
+import { LanguageSelector } from "@/i18n/language-selector";
 
 export const Route = createFileRoute("/configuracoes")({
   head: () => ({
@@ -90,6 +91,10 @@ function Configuracoes() {
         title="Configurações"
         subtitle="Onde o seu dinheiro está guardado e como classifica os movimentos."
       />
+
+      <Panel title="Idioma" description="Escolha o idioma da interface. Os seus nomes, notas, valores e registos não são traduzidos nem alterados.">
+        <div className="flex"><LanguageSelector /></div>
+      </Panel>
 
       <Panel title="Nova conta / local de dinheiro">
         <div className="grid gap-3 sm:grid-cols-2">

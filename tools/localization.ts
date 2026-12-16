@@ -27,7 +27,7 @@ export function localizeSource(source: string, filename: string): string {
       changes.push({ start: node.pos, end: node.end, text: `{__interfaceText(${JSON.stringify(value)})}` });
       used = true; return;
     }
-    if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text.endsWith('_LABELS')) {
+    if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression) && /_LABELS?$/.test(node.expression.text)) {
       replace(node, `__interfaceText(${node.getText(ast)})`); return;
     }
     if (ts.isCallExpression(node) && node.expression.getText(ast) === 'Object.entries' && node.arguments[0] && ts.isIdentifier(node.arguments[0]) && node.arguments[0].text.endsWith('_LABELS')) {
@@ -69,7 +69,7 @@ export function interfaceLocalization(): Plugin {
     enforce: 'pre',
     transform(source, id) {
       const filename = id.split('?')[0];
-      if (!filename || !/\/src\/(?:routes\/|components\/finance\/|components\/app-sidebar\.tsx)/.test(filename) || !filename.endsWith('.tsx')) return;
+      if (!filename || !/\/src\/(?:routes\/|components\/finance\/|components\/app-sidebar\.tsx)/.test(filename) || !filename.endsWith('.tsx')) return undefined;
       return { code: localizeSource(source, filename), map: null };
     },
   };

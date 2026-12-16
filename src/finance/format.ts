@@ -1,3 +1,5 @@
+import { translate } from "@/i18n/language";
+
 export function formatEUR(value: number, opts?: { signed?: boolean | undefined }): string {
   const n = Number.isFinite(value) ? value : 0;
   const formatted = new Intl.NumberFormat("pt-PT", {
@@ -37,7 +39,7 @@ const MONTHS = [
 export function formatMonth(monthKey: string): string {
   const [y, m] = monthKey.split("-");
   const idx = Number(m) - 1;
-  return `${MONTHS[idx] ?? m} ${y}`;
+  return `${translate(MONTHS[idx] ?? m ?? "")} ${y}`;
 }
 
 export function todayISO(): string {

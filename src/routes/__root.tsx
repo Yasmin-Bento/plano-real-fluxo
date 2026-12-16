@@ -16,6 +16,8 @@ import { FinanceProvider } from "../finance/store";
 import { Toaster } from "../components/ui/sonner";
 import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import { AppSidebar } from "../components/app-sidebar";
+import { LanguageProvider } from "../i18n/provider";
+import { LanguageSelector } from "../i18n/language-selector";
 
 function NotFoundComponent() {
   return (
@@ -123,6 +125,15 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <LanguageProvider>
+        <FinanceLayout />
+      </LanguageProvider>
+    </QueryClientProvider>
+  );
+}
+
+function FinanceLayout() {
+  return (
       <FinanceProvider>
         <SidebarProvider>
           <div className="flex min-h-screen w-full bg-background">
@@ -133,6 +144,7 @@ function RootComponent() {
                 <Link to="/" className="font-display text-sm font-semibold tracking-tight">
                   Finanças
                 </Link>
+                <LanguageSelector />
               </header>
               <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-12 pt-6">
                 {/* Required: nested routes render here. */}
@@ -143,7 +155,6 @@ function RootComponent() {
         </SidebarProvider>
         <Toaster />
       </FinanceProvider>
-    </QueryClientProvider>
   );
 }
 

@@ -1,4 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { translate } from "@/i18n/language";
 import {
   CreditCard,
   FileBarChart,
@@ -62,11 +63,11 @@ export function AppSidebar() {
                   <SidebarMenuButton
                     asChild
                     isActive={isActive(item.to, item.exact)}
-                    tooltip={item.label}
+                    tooltip={translate(item.label)}
                   >
                     <Link to={item.to} className="flex items-center gap-2">
                       <item.icon className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate">{translate(item.label)}</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
